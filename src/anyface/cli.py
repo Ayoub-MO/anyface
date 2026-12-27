@@ -34,8 +34,12 @@ def run_cli(specs: list[FunctionSpec], argv: Sequence[str], prog: str) -> Any:
     if spec.streams:
         return stream_to_stdout(spec, values)
 
-    with progress_reporter(spec) as progress:
-        result = spec.call(values, progress)
+    try:
+        with progress_reporter(spec) as progress:
+            result = spec.call(values, progress)
+    except TypeError as error:
+        explain(spec, values, error)
+        raise
     if isinstance(result, (bytes, bytearray)):
         write_bytes(bytes(result))
         return result
@@ -43,6 +47,16 @@ def run_cli(specs: list[FunctionSpec], argv: Sequence[str], prog: str) -> Any:
     if text is not None:
         write_line(text)
     return result
+
+
+def explain(spec: FunctionSpec, values: dict[str, Any], error: TypeError) -> None:
+    from anyface.execution import untyped_text_advice
+
+    advice = untyped_text_advice(spec, values, error)
+    if advice and hasattr(error, "add_note"):
+        error.add_note(f"\nanyface: {advice}")
+    elif advice:
+        print(f"anyface: {advice}", file=sys.stderr)
 
 
 def read_values(spec: FunctionSpec, args: argparse.Namespace) -> tuple[dict[str, Any], list[ConversionError]]:
