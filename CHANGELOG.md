@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+- `anyface tools.py --web --title "Image tools"` sets the title of the web form, API docs or MCP server, which otherwise is the file's name. It is kept when `--reload` restarts the server. Thanks to @Divyanshgupta2580 (#60, #61).
+- The README shows how to run anyface with `uvx` or `pipx`, without installing it, and how to start an MCP server that way. Thanks to @Hadikashif456 (#113).
+
 ## [0.4.0] - 2026-12-20
 
 ### Fixed
