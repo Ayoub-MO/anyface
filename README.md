@@ -157,6 +157,8 @@ ruff check .
 
 Use both flags, `--web --api`, to serve the form and the API from one process on one port. The form stays at `/` and the API moves under `/api`, with its docs at `/api/docs`.
 
+The web form and the REST API refuse requests larger than 200 MB. Change that with `--max-upload-mb`, for example `python app.py --web --max-upload-mb 50` on a public server, or a larger number for video files on your own machine.
+
 Under each result, the web form shows the same call as a command line, and as a `curl` request when the API is served too, so a run that worked in the browser can go straight into a script. With `--token-env`, the `curl` line reads the token from `$ANYFACE_TOKEN` and never shows it. Runs that uploaded a file skip both lines, because the file only exists on the server.
 
 A result that is a list of dicts with the same keys, or a pandas DataFrame, is shown in the web form as a table with one column per key, and the JSON stays one click away under it. Tables show the first 500 rows.
