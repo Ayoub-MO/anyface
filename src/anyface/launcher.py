@@ -16,7 +16,7 @@ from anyface.spec import UnsupportedTypeError
 USAGE = "\n".join(
     [
         "usage: anyface TARGET [ARGS...]",
-        "       anyface TARGET --web | --api | --web --api | --mcp [SERVER OPTIONS]",
+        "       anyface TARGET --web | --api | --web --api | --mcp [--http] [--title TITLE] [SERVER OPTIONS]",
         "       anyface --version",
         "",
         "Turn functions in an existing file or module into a CLI, web form, REST API or MCP tool,",
@@ -30,6 +30,7 @@ USAGE = "\n".join(
         "options:",
         "  -h, --help            show this help message and exit",
         "  --version             show the version and exit",
+        "  --title TITLE         the title of the web form, API docs or MCP server",
         "",
         "Run 'anyface TARGET --web --help' to see the server options.",
         "",
@@ -55,9 +56,10 @@ def run_target(argv: list[str]) -> Any:
         return None
 
     target, rest = argv[0], argv[1:]
+    title, rest = extract_title(rest)
     source, names = split_target(target)
     module = load(source)
-    app = App(title=module_title(source))
+    app = App(title=title or module_title(source))
 
     if names:
         for name in names:
@@ -75,8 +77,36 @@ def run_target(argv: list[str]) -> Any:
             raise SystemExit(f"anyface: no usable functions found in '{source}'.")
 
     restart = [sys.executable, "-m", "anyface", target]
+    if title is not None:
+        restart.extend(["--title", title])
     script = Path(module.__file__) if module.__file__ else None
     return app.run(rest, prog=f"anyface {target}", command=["anyface", target], restart=restart, script=script)
+
+
+def extract_title(rest: list[str]) -> tuple[str | None, list[str]]:
+    if not any(flag in rest for flag in ("--web", "--api", "--mcp")):
+        return None, rest
+    title: str | None = None
+    cleaned: list[str] = []
+    i = 0
+    while i < len(rest):
+        arg = rest[i]
+        if arg == "--title":
+            if i + 1 >= len(rest) or rest[i + 1].startswith("--"):
+                raise SystemExit("anyface: --title requires a value.")
+            title = rest[i + 1]
+            i += 2
+            continue
+        if arg.startswith("--title="):
+            value = arg.split("=", 1)[1]
+            if not value:
+                raise SystemExit("anyface: --title requires a value.")
+            title = value
+            i += 1
+            continue
+        cleaned.append(arg)
+        i += 1
+    return title, cleaned
 
 
 def split_target(target: str) -> tuple[str, list[str]]:

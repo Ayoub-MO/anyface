@@ -98,6 +98,8 @@ def create_api(
 
 
 class RequestGuard:
+    cross_site = "Another website sent this request. Allow it by name with --cors-origin."
+
     def __init__(self, app: Any, allowed_hosts: set[str] | None, origins: list[str]) -> None:
         self.app = app
         self.allowed_hosts = allowed_hosts
@@ -113,7 +115,9 @@ class RequestGuard:
         headers = Headers(scope=scope)
         refusal = self.refusal(scope["method"], headers)
         if refusal is not None:
-            await JSONResponse({"detail": refusal[1]}, refusal[0])(scope, receive, send)
+            status, detail = refusal
+            extra = {"WWW-Authenticate": "Bearer"} if status == 401 else None
+            await JSONResponse({"detail": detail}, status, extra)(scope, receive, send)
             return
 
         async def send_with_headers(message: Any) -> None:
@@ -131,7 +135,7 @@ class RequestGuard:
             return None
         if is_same_origin(origin, headers.get("host"), headers.get("sec-fetch-site")):
             return None
-        return 403, "Another website sent this request. Allow it by name with --cors-origin."
+        return 403, self.cross_site
 
 
 def token_check(token: str) -> Any:

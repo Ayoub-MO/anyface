@@ -4,6 +4,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-28
+
+### Added
+- `--mcp --http` serves MCP over Streamable HTTP at `/mcp`, so several clients can share one running server. It has the same host check as the REST API, and `--token-env` asks every request for the token. Plain `--mcp` still uses stdio. Thanks to @easedai (#17, #104).
+- `anyface tools.py --web --title "Image tools"` sets the title of the web form, API docs or MCP server, which otherwise is the file's name. It is kept when `--reload` restarts the server. Thanks to @Divyanshgupta2580 (#60, #61).
+- The README shows how to run anyface with `uvx` or `pipx`, without installing it, and how to start an MCP server that way. Thanks to @Hadikashif456 (#113).
+
+### Security
+- The REST API refuses a `POST` sent by another website before the function runs. FastAPI before 0.132 reads a body without a content type as JSON, so with those versions a website could run a function on a visitor's own machine. Origins named with `--cors-origin` still work, and programs such as `curl` aren't affected.
+
 ## [0.4.0] - 2026-12-20
 
 ### Fixed
@@ -85,7 +95,8 @@ The first public release, published on PyPI as `anyface-py` (`pip install anyfac
 - The web form rejects cross-site submissions, limits upload size, and sends strict security headers.
 - A warning is printed when a server listens on a non-local address.
 
-[Unreleased]: https://github.com/Tejo0507/anyface/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/Tejo0507/anyface/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/Tejo0507/anyface/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Tejo0507/anyface/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Tejo0507/anyface/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Tejo0507/anyface/compare/v0.1.0...v0.2.0

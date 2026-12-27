@@ -7,16 +7,23 @@ import importlib
 import inspect
 import sys
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from typing import Annotated, Any
 
-from anyface.execution import Run, Runner, TooManyRuns
+from anyface.errors import ConversionError
+from anyface.execution import Run, Runner, TooManyRuns, public_error
+from anyface.network import check_port_free, display_host
+from anyface.options import ServerOptions
 from anyface.output import guess_suffix, to_json, to_jsonable, to_line, to_text
 from anyface.params import Param
+from anyface.rest import RequestGuard, run_server
 from anyface.schema import fits, property_schema, read_arguments, result_schema
+from anyface.security import bearer_token, is_local, tokens_match, trusted_hosts, warn_if_public
 from anyface.spec import FunctionSpec
 
 INSTALL_HINT = 'The MCP server needs extra packages. Install them with: pip install "anyface-py[mcp]"'
 UPGRADE_HINT = 'Upgrade it with: pip install --upgrade "anyface-py[mcp]"'
+NO_SERVER_PATHS = "this server doesn't open files by path; start it with --allow-server-paths to allow that"
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 
 
@@ -27,12 +34,23 @@ class Omitted:
 OMITTED = Omitted()
 
 
-def create_mcp(specs: list[FunctionSpec], title: str, *, runner: Runner | None = None, **options: Any) -> Any:
+@dataclass(frozen=True)
+class Access:
+    server_paths: bool = True
+    show_errors: bool = True
+
+
+TRUSTED = Access()
+
+
+def create_mcp(
+    specs: list[FunctionSpec], title: str, *, runner: Runner | None = None, access: Access = TRUSTED, **options: Any
+) -> Any:
     server = server_class()(title, **options)
     shared = runner or Runner()
     for spec in specs:
         server.add_tool(
-            make_tool(spec, shared),
+            make_tool(spec, shared, access),
             name=spec.name,
             description=spec.description or spec.name,
             annotations=tool_annotations(spec),
@@ -76,7 +94,7 @@ def tool_annotations(spec: FunctionSpec) -> Any:
     return ToolAnnotations.model_validate(given) if given else None
 
 
-def make_tool(spec: FunctionSpec, runner: Runner) -> Callable[..., Any]:
+def make_tool(spec: FunctionSpec, runner: Runner, access: Access = TRUSTED) -> Callable[..., Any]:
     context_name = context_param_name(spec)
     schema = None if holds_bytes(spec.returns) else result_schema(spec)
 
@@ -84,13 +102,16 @@ def make_tool(spec: FunctionSpec, runner: Runner) -> Callable[..., Any]:
         context = arguments.pop(context_name, None) if context_name else None
         given = {name: value for name, value in arguments.items() if value is not OMITTED}
         values, errors = read_arguments(spec, given)
+        if not access.server_paths:
+            named = [param.name for param in spec.params if param.names_a_path(given.get(param.name))]
+            errors += [ConversionError(NO_SERVER_PATHS, (name,)) for name in named]
         if errors:
             raise tool_error(". ".join(map(str, errors)))
         run = Run(spec, values, render=lambda result: make_result(spec, result, schema))
         await run_to_end(run, runner, context)
         if run.state != "done":
             produced = f" (after {len(run.items)} items)" if spec.streams else ""
-            raise tool_error(f"{run.error}{produced}")
+            raise tool_error(f"{public_error(run, access.show_errors)}{produced}")
         return run.result
 
     parameters = [argument(param, index) for index, param in enumerate(spec.params)]
@@ -232,6 +253,53 @@ def free_name(name: str, taken: Iterable[str]) -> str:
     while name in names:
         name += "_"
     return name
+
+
+class McpGuard(RequestGuard):
+    cross_site = "Another website sent this request."
+
+    def __init__(self, app: Any, allowed_hosts: set[str] | None, token: str | None) -> None:
+        super().__init__(app, allowed_hosts, [])
+        self.token = token
+
+    def refusal(self, method: str, headers: Any) -> tuple[int, str] | None:
+        refusal = super().refusal(method, headers)
+        if refusal is None and self.token and not tokens_match(bearer_token(headers.get("authorization")), self.token):
+            return 401, "Send the token as 'Authorization: Bearer <token>'."
+        return refusal
+
+
+def create_mcp_http(specs: list[FunctionSpec], title: str, options: ServerOptions) -> Any:
+    server_type = server_class()
+    if not hasattr(server_type, "streamable_http_app"):
+        raise SystemExit(f"anyface: --http needs a newer MCP SDK. {UPGRADE_HINT}")
+    local = is_local(options.host)
+    settings: dict[str, Any] = {"host": options.host}
+    if options.allowed_hosts:
+        from mcp.server.transport_security import TransportSecuritySettings
+
+        settings["transport_security"] = TransportSecuritySettings(enable_dns_rebinding_protection=False)
+    on_app = "host" in inspect.signature(server_type.streamable_http_app).parameters
+    server = create_mcp(
+        specs,
+        title,
+        runner=Runner(options.timeout, options.max_runs),
+        access=Access(server_paths=local or options.allow_server_paths, show_errors=local),
+        **({} if on_app else settings),
+    )
+    app = server.streamable_http_app(**(settings if on_app else {}))
+    return McpGuard(app, trusted_hosts(options.host, options.allowed_hosts), options.token)
+
+
+def serve_mcp_http(specs: list[FunctionSpec], title: str, options: ServerOptions) -> None:
+    check_port_free(options.host, options.port)
+    app = create_mcp_http(specs, title, options)
+    warn_if_public(options.host, "MCP server", protected=options.token is not None)
+    print(
+        f"anyface: MCP server running at http://{display_host(options.host)}:{options.port}/mcp  (Ctrl+C to stop)",
+        flush=True,
+    )
+    run_server(app, options.host, options.port)
 
 
 class ProtocolStdout:

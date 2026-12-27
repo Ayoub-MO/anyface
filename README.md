@@ -93,6 +93,27 @@ pip install "anyface-py[all]"      # everything
 > [!NOTE]
 > The package is called **`anyface-py`** on PyPI, because PyPI treats `anyface` as too close to an unrelated package. Everything else is `anyface`: you write `from anyface import anyface`, and the command is `anyface`.
 
+### Run without installing
+
+You can run anyface without installing it first. With [uv](https://docs.astral.sh/uv/):
+
+```bash
+uvx --from "anyface-py[all]" anyface --help
+```
+
+Or with [pipx](https://pipx.pypa.io/):
+
+```bash
+pipx run --spec "anyface-py[all]" anyface --help
+```
+
+Drop `[all]` if you only need the core package:
+
+```bash
+uvx --from anyface-py anyface --help
+pipx run --spec anyface-py anyface --help
+```
+
 ### Development installation
 
 ```bash
@@ -164,10 +185,11 @@ def process(folder: Path):
 Use the `anyface` command to serve functions from a file or module you don't want to edit:
 
 ```bash
-anyface tools.py --web                     # every public function in tools.py
-anyface tools.py:resize photo.jpg          # one function, on the command line
-anyface tools.py:resize,crop --api         # several functions
-anyface mypackage.images:resize --mcp      # a function from an installed module
+anyface tools.py --web                          # every public function in tools.py
+anyface tools.py --web --title "Image tools"    # custom heading, tab title, and MCP name
+anyface tools.py:resize photo.jpg               # one function, on the command line
+anyface tools.py:resize,crop --api              # several functions
+anyface mypackage.images:resize --mcp           # a function from an installed module
 ```
 
 Functions with parameter types anyface doesn't support yet, such as `complex`, are skipped with a short note.
@@ -206,6 +228,19 @@ For Claude Desktop, add the server to `claude_desktop_config.json`, using absolu
 }
 ```
 
+With uvx, no install is needed. Claude Desktop config:
+
+```json
+{
+  "mcpServers": {
+    "image-tools": {
+      "command": "uvx",
+      "args": ["--from", "anyface-py[all]", "anyface", "/path/to/tools.py", "--mcp"]
+    }
+  }
+}
+```
+
 **Claude Code** ([docs](https://code.claude.com/docs/en/mcp)) registers the server from the command line:
 
 ```bash
@@ -229,6 +264,14 @@ claude mcp add image-tools -- anyface /path/to/tools.py --mcp
 ```
 
 In every client, use absolute paths, and make sure the `anyface` command is on the `PATH` that the client starts with. If it is not, give the full path to it in `command`.
+
+To share a running server with several clients, start Streamable HTTP instead of stdio:
+
+```bash
+anyface /path/to/tools.py --mcp --http --host 127.0.0.1 --port 8000 --token-env ANYFACE_TOKEN
+```
+
+Set `ANYFACE_TOKEN` to a secret of at least 16 characters in the server environment. Configure the client with the Streamable HTTP URL `http://127.0.0.1:8000/mcp` and send the same secret in the `Authorization: Bearer <token>` header. Omit `--token-env` to run locally without a token.
 
 ### Several functions in one file
 
@@ -449,7 +492,7 @@ Yes, with `--token-env` and behind a TLS proxy, or on a VPN. The [Docker and Cad
 - [x] Pydantic models and dataclasses as parameters
 - [x] Progress reporting for long-running functions in the web form
 - [ ] Enforce min, max and length limits from `Annotated` metadata (#16)
-- [ ] MCP over Streamable HTTP with `--mcp --http` (#17)
+- [x] MCP over Streamable HTTP with `--mcp --http` (#17)
 - [x] Serving `--web` and `--api` from one process
 - [x] Optional token authentication for servers on public addresses
 
