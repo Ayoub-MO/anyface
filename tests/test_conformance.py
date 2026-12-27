@@ -174,6 +174,29 @@ def test_every_interface_accepts_refuses_and_returns_the_same(func, words, field
     assert outcomes == dict.fromkeys(outcomes, expected)
 
 
+def test_command_line_help_names_every_input(capsys):
+    app = App()
+
+    @app
+    def tool(
+        mode: Literal["a", "b"],
+        pair: tuple[int, str],
+        lines: list[Size],
+        thumb: Thumbnail,
+        ratio: Annotated[float, "Take 50% of it."] = 0.5,
+        name: str = "",
+    ):
+        pass
+
+    with pytest.raises(SystemExit) as stopped:
+        app.run(["--help"], prog="tool")
+    text = " ".join(capsys.readouterr().out.split())
+    assert stopped.value.code == 0
+    assert "{a,b} pair pair lines [lines ...]" in text and "--thumb-size-width WIDTH" in text
+    assert "lines (format: JSON)" in text and "Take 50% of it. (default: 0.5)" in text
+    assert "(default: )" not in text
+
+
 def test_functions_stay_out_of_interfaces_they_do_not_name():
     app = App()
 
