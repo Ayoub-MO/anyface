@@ -586,5 +586,5 @@ anyface is [MIT][license-link] licensed. Copyright © 2026 Tejo Sridhar M V S.
 [license-link]: https://github.com/Tejo0507/anyface/blob/main/LICENSE
 [contributing-link]: https://github.com/Tejo0507/anyface/blob/main/CONTRIBUTING.md
 [security-link]: https://github.com/Tejo0507/anyface/blob/main/SECURITY.md
-[status-shield]: https://img.shields.io/badge/status-alpha-orange?style=flat-square
+[status-shield]: https://img.shields.io/badge/status-beta-blue?style=flat-square
 [issues-link]: https://github.com/Tejo0507/anyface/issues

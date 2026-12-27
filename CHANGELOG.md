@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-28
+
 The core is rebuilt around one parameter tree and one execution engine, which all four interfaces share. Most programs work unchanged. [Upgrading to 1.0](https://tejo0507.github.io/anyface/migration/) lists what behaves differently.
 
 ### Added
@@ -144,7 +146,8 @@ The first public release, published on PyPI as `anyface-py` (`pip install anyfac
 - The web form rejects cross-site submissions, limits upload size, and sends strict security headers.
 - A warning is printed when a server listens on a non-local address.
 
-[Unreleased]: https://github.com/Tejo0507/anyface/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/Tejo0507/anyface/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/Tejo0507/anyface/compare/v0.5.0...v1.0.0
 [0.5.0]: https://github.com/Tejo0507/anyface/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Tejo0507/anyface/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Tejo0507/anyface/compare/v0.2.0...v0.3.0
