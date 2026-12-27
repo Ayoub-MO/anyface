@@ -16,7 +16,7 @@ from anyface.errors import ConversionError, Key
 from anyface.execution import Run, Runner, TooManyRuns, public_error
 from anyface.network import check_port_free, display_host, local_url, proxy_note
 from anyface.options import DEFAULT_MAX_UPLOAD_MB, MEGABYTE, ServerOptions, clean_root_path
-from anyface.output import guess_suffix, to_json
+from anyface.output import guess_suffix, to_json, to_jsonable
 from anyface.params import Param
 from anyface.progress import RunCancelled
 from anyface.schema import input_schema, read_arguments, result_schema
@@ -169,7 +169,7 @@ def add_route(
             runner.start(run)
             started = True
         except Rejected as rejected:
-            return JSONResponse({"detail": rejected.detail}, rejected.status)
+            return JSONResponse({"detail": to_jsonable(rejected.detail)}, rejected.status)
         except TooManyRuns as error:
             return JSONResponse({"detail": str(error)}, 503, {"Retry-After": "1"})
         finally:
@@ -335,7 +335,7 @@ def answer_as(wants_file: bool) -> Any:
             return Response(bytes(result), media_type=media_type_of(name), headers=attachment(name))
         if wants_file and isinstance(result, Path) and result.is_file():
             return FileResponse(result, media_type=media_type_of(result.name), headers=attachment(result.name))
-        return Response(f'{{"result": {to_json(result)}}}', media_type="application/json")
+        return Response(f'{{"result":{to_json(result, compact=True)}}}', media_type="application/json")
 
     return answer
 
