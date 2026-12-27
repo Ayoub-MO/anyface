@@ -6,8 +6,19 @@ from typing import Any
 
 from anyface.rest import create_api, run_server
 from anyface.security import warn_if_public
+from anyface.server import RunningServer, bind_socket, start_uvicorn
 from anyface.spec import FunctionSpec
-from anyface.web import MAX_BODY_BYTES, SECURITY_HEADERS, Response, WebApp, display_host, local_url, message_page
+from anyface.web import (
+    DEFAULT_MAX_UPLOAD_MB,
+    SECURITY_HEADERS,
+    Response,
+    WebApp,
+    check_port_free,
+    display_host,
+    local_url,
+    message_page,
+    proxy_note,
+)
 
 API_PREFIX = "/api"
 
@@ -21,7 +32,7 @@ def create_combined_app(web: WebApp, api: Any) -> Any:
     from starlette.routing import Mount, Route
 
     def api_home(request: Any) -> RedirectResponse:
-        return RedirectResponse(f"{API_PREFIX}/docs")
+        return RedirectResponse(f"{web.root}{API_PREFIX}/docs")
 
     return Starlette(routes=[Route(API_PREFIX, api_home), Mount(API_PREFIX, app=api), Mount("/", app=web_asgi(web))])
 
@@ -41,7 +52,7 @@ def web_asgi(web: WebApp) -> Callable[[dict[str, Any], Receive, Send], Awaitable
 
         response = web.guard(method, path, headers)
         if response is None and method == "POST":
-            body = await read_body(receive, headers)
+            body = await read_body(receive, headers, web)
             if isinstance(body, Response):
                 response = body
             else:
@@ -57,12 +68,10 @@ def web_asgi(web: WebApp) -> Callable[[dict[str, Any], Receive, Send], Awaitable
     return application
 
 
-async def read_body(receive: Receive, headers: Any) -> bytes | Response:
-    too_large = message_page(
-        413, "Too large", f"Uploads are limited to {MAX_BODY_BYTES // (1024 * 1024)} MB per request."
-    )
+async def read_body(receive: Receive, headers: Any, web: WebApp) -> bytes | Response:
+    too_large = message_page(413, "Too large", f"Uploads are limited to {web.max_upload_mb} MB per request.")
     try:
-        if int(headers.get("Content-Length") or 0) > MAX_BODY_BYTES:
+        if int(headers.get("Content-Length") or 0) > web.max_body_bytes:
             return too_large
     except ValueError:
         return message_page(400, "Bad request", "The request had an invalid Content-Length.")
@@ -74,7 +83,7 @@ async def read_body(receive: Receive, headers: Any) -> bytes | Response:
         chunk = message.get("body", b"")
         size += len(chunk)
         # Checked as it arrives too, since a chunked upload has no Content-Length.
-        if size > MAX_BODY_BYTES:
+        if size > web.max_body_bytes:
             return too_large
         chunks.append(chunk)
         if not message.get("more_body"):
@@ -107,15 +116,68 @@ def serve_web_and_api(
     command: Sequence[str] | None = None,
     token_env: str | None = None,
     open_browser: bool = False,
+    cors_origins: Sequence[str] | None = None,
+    root_path: str = "",
+    max_upload_mb: int = DEFAULT_MAX_UPLOAD_MB,
 ) -> None:
-    api = create_api(specs, title, bind_host=host, token=token)
+    check_port_free(host, port)
+    api = create_api(specs, title, bind_host=host, token=token, cors_origins=cors_origins)
     api_url = local_url(host, port) + API_PREFIX
-    web = WebApp(specs, title, bind_host=host, token=token, command=command, api_url=api_url, token_env=token_env)
+    web = WebApp(
+        specs,
+        title,
+        bind_host=host,
+        token=token,
+        command=command,
+        api_url=api_url,
+        token_env=token_env,
+        root_path=root_path,
+        max_upload_mb=max_upload_mb,
+    )
     app = create_combined_app(web, api)
     warn_if_public(host, "server for the web form and REST API", protected=token is not None)
     address = f"http://{display_host(host)}:{port}"
-    print(f"anyface: web form at {address}, REST API at {address}{API_PREFIX}/docs  (Ctrl+C to stop)")
+    print(
+        f"anyface: web form at {address}, REST API at {address}{API_PREFIX}/docs  (Ctrl+C to stop)"
+        + proxy_note(web.root)
+    )
     try:
-        run_server(app, host, port, open_url=local_url(host, port) if open_browser else None)
+        run_server(app, host, port, open_url=local_url(host, port) if open_browser else None, root_path=web.root)
     finally:
         web.close()
+
+
+def start_web_and_api(
+    specs: list[FunctionSpec],
+    title: str,
+    host: str,
+    port: int,
+    token: str | None = None,
+    command: Sequence[str] | None = None,
+    token_env: str | None = None,
+    max_upload_mb: int = DEFAULT_MAX_UPLOAD_MB,
+) -> RunningServer:
+    api = create_api(specs, title, bind_host=host, token=token)
+    # Bound first so the API address shown under web form results has the real port, even for port 0.
+    sock = bind_socket(host, port)
+    url = local_url(host, sock.getsockname()[1])
+    web = WebApp(
+        specs,
+        title,
+        bind_host=host,
+        token=token,
+        command=command,
+        api_url=url + API_PREFIX,
+        token_env=token_env,
+        max_upload_mb=max_upload_mb,
+    )
+    warn_if_public(host, "server for the web form and REST API", protected=token is not None)
+    try:
+        app = create_combined_app(web, api)
+    except BaseException:
+        sock.close()
+        web.close()
+        raise
+    running = start_uvicorn(app, host, sock, url, on_stop=web.close)
+    print(f"anyface: web form at {url}, REST API at {url}{API_PREFIX}/docs")
+    return running

@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import base64
 import email.policy
 import hashlib
 import hmac
+import json
 import mimetypes
+import re
 import secrets
+import socket
+import sys
 import tempfile
 import threading
 import time
@@ -22,7 +27,7 @@ from typing import Any
 from urllib.parse import parse_qs, quote, unquote
 
 from anyface.commands import cli_command, curl_command
-from anyface.output import to_text
+from anyface.output import to_jsonable, to_text
 from anyface.progress import Progress, progress_text
 from anyface.security import (
     DEFAULT_TOKEN_ENV,
@@ -33,6 +38,7 @@ from anyface.security import (
     trusted_hosts,
     warn_if_public,
 )
+from anyface.server import RunningServer, port_error
 from anyface.spec import ConversionError, FunctionSpec, Param, choice_label
 
 PAGE = Template(resources.files("anyface").joinpath("templates/page.html").read_text(encoding="utf-8"))
@@ -46,7 +52,8 @@ FILE_SIGNATURES = (
     (b"%PDF-", ".pdf"),
     (b"PK\x03\x04", ".zip"),
 )
-MAX_BODY_BYTES = 200 * 1024 * 1024
+DEFAULT_MAX_UPLOAD_MB = 200
+MAX_BODY_BYTES = DEFAULT_MAX_UPLOAD_MB * 1024 * 1024
 # A run that takes longer than this moves to a page that refreshes until it is done.
 QUICK_RUN_SECONDS = 2.0
 REFRESH_SECONDS = 1
@@ -54,6 +61,58 @@ REFRESH_SECONDS = 1
 MAX_JOBS = 100
 SESSION_COOKIE = "anyface_session"
 OPEN_PATHS = {"/login", "/favicon.ico", "/health"}
+# A bigger table is slow to draw and hard to read; the full result is still in the JSON under it.
+MAX_TABLE_ROWS = 500
+ROOT_PATH_PART = re.compile(r"[A-Za-z0-9._~-]+")
+
+# Ctrl+Enter submits the form from any field, and the Copy buttons on text results use the clipboard.
+# The page allows this one script by its hash, so no other script can run.
+PAGE_SCRIPT = """
+(function () {
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || !event.target.form) return;
+    event.preventDefault();
+    event.target.form.requestSubmit();
+  });
+
+  function selectText(pre) {
+    var range = document.createRange();
+    range.selectNodeContents(pre);
+    var selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+
+  function reportCopy(button, ok) {
+    var status = button.closest(".output").querySelector(".copy-status");
+    button.textContent = ok ? "Copied" : "Copy failed";
+    status.textContent = ok
+      ? "Copied to the clipboard."
+      : "The text is selected. Press Ctrl+C, or Cmd+C on macOS, to copy it.";
+    setTimeout(function () {
+      button.textContent = "Copy";
+      status.textContent = "";
+    }, 2000);
+  }
+
+  document.querySelectorAll(".output button.copy").forEach(function (button) {
+    button.hidden = false;
+    button.addEventListener("click", function () {
+      var pre = button.closest(".output").querySelector("pre");
+      if (!navigator.clipboard) {
+        selectText(pre);
+        reportCopy(button, false);
+        return;
+      }
+      navigator.clipboard.writeText(pre.textContent).then(
+        function () { reportCopy(button, true); },
+        function () { selectText(pre); reportCopy(button, false); }
+      );
+    });
+  });
+})();
+"""
+PAGE_SCRIPT_HASH = "sha256-" + base64.b64encode(hashlib.sha256(PAGE_SCRIPT.encode("utf-8")).digest()).decode("ascii")
 
 SECURITY_HEADERS = (
     ("X-Content-Type-Options", "nosniff"),
@@ -62,12 +121,19 @@ SECURITY_HEADERS = (
     ("Referrer-Policy", "same-origin"),
     (
         "Content-Security-Policy",
-        "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'",
+        f"default-src 'none'; script-src '{PAGE_SCRIPT_HASH}'; style-src 'unsafe-inline'; img-src 'self'; "
+        "form-action 'self'; frame-ancestors 'none'",
     ),
 )
 
 Fields = dict[str, list[str]]
 Files = dict[str, list[tuple[str, bytes]]]
+
+
+class FormServer(ThreadingHTTPServer):
+    # On Windows SO_REUSEADDR lets a second server bind a port that is already in use,
+    # so a taken port would never be reported there. Elsewhere it only skips TIME_WAIT.
+    allow_reuse_address = sys.platform != "win32"
 
 
 @dataclass
@@ -94,7 +160,14 @@ class Job:
 
     def run(self) -> None:
         try:
-            self.result = self.spec.call(self.values, Progress(self.report))
+            if self.spec.streams:
+                # No live updates in the form: every item is shown once the function finishes.
+                # Items produced before a failure are kept, so they can be shown above the error.
+                self.result = []
+                for item in self.spec.iterate(self.values, Progress(self.report)):
+                    self.result.append(item)
+            else:
+                self.result = self.spec.call(self.values, Progress(self.report))
         except Exception as error:
             traceback.print_exc()
             self.error = f"{type(error).__name__}: {error}"
@@ -115,9 +188,15 @@ class WebApp:
         command: Sequence[str] | None = None,
         api_url: str | None = None,
         token_env: str | None = None,
+        root_path: str = "",
+        max_upload_mb: int = DEFAULT_MAX_UPLOAD_MB,
     ) -> None:
+        self.max_upload_mb = max_upload_mb
+        self.max_body_bytes = max_upload_mb * 1024 * 1024
         self.specs = {spec.name: spec for spec in specs}
         self.title = title
+        # The sub-path a reverse proxy serves the form under, such as "/tools"; every link starts with it.
+        self.root = clean_root_path(root_path)
         # How to run the same call outside the browser; each line is shown only when it is set.
         self.command = list(command) if command else None
         self.api_url = api_url
@@ -148,11 +227,18 @@ class WebApp:
         return None
 
     def require_login(self, method: str, path: str, headers: Mapping[str, str]) -> Response | None:
-        if self.token is None or clean_path(path) in OPEN_PATHS or self.is_logged_in(headers):
+        if self.token is None or self.local_path(path) in OPEN_PATHS or self.is_logged_in(headers):
             return None
         if method == "POST":
             return message_page(401, "Log in first", "Your session has ended. Log in again, then run the form.")
-        return redirect("/login")
+        return redirect(self.root + "/login")
+
+    def local_path(self, path: str) -> str:
+        # Most proxies strip the sub-path before passing a request on; one that keeps it works too.
+        path = clean_path(path)
+        if self.root and (path == self.root or path.startswith(self.root + "/")):
+            return path[len(self.root) :] or "/"
+        return path
 
     def is_logged_in(self, headers: Mapping[str, str]) -> bool:
         cookie = SimpleCookie(headers.get("Cookie") or "").get(SESSION_COOKIE)
@@ -162,17 +248,17 @@ class WebApp:
 
     def log_in(self, fields: Fields) -> Response:
         if not tokens_match(first(fields, "token").strip(), self.token):
-            return login_page("That token is not right.", status=401)
+            return login_page("That token is not right.", status=401, root=self.root)
         # HttpOnly hides the cookie from scripts; SameSite=Strict keeps other sites from sending it.
-        cookie = f"{SESSION_COOKIE}={self.session}; HttpOnly; SameSite=Strict; Path=/"
-        return redirect("/", (("Set-Cookie", cookie),))
+        cookie = f"{SESSION_COOKIE}={self.session}; HttpOnly; SameSite=Strict; Path={self.root or '/'}"
+        return redirect(self.root + "/", (("Set-Cookie", cookie),))
 
     def handle_get(self, path: str) -> Response:
-        path = clean_path(path)
+        path = self.local_path(path)
         if path == "/health":
             return Response(200, b'{"status": "ok"}', content_type="application/json")
         if path == "/login":
-            return login_page() if self.token else redirect("/")
+            return login_page(root=self.root) if self.token else redirect(self.root + "/")
         if path == "/":
             if len(self.specs) == 1:
                 return self.form_page(next(iter(self.specs.values())))
@@ -185,15 +271,15 @@ class WebApp:
             return self.job_page(path[6:])
         if path == "/favicon.ico":
             return Response(204, b"")
-        return not_found()
+        return not_found(self.root)
 
     def handle_post(self, path: str, content_type: str, body: bytes) -> Response:
-        path = clean_path(path)
+        path = self.local_path(path)
         if path == "/login" and self.token:
             return self.log_in(parse_form(content_type, body)[0])
         spec = self.specs.get(path.removeprefix("/run/")) if path.startswith("/run/") else None
         if spec is None:
-            return not_found()
+            return not_found(self.root)
 
         fields, files = parse_form(content_type, body)
         values, errors = self.collect_values(spec, fields, files)
@@ -204,7 +290,7 @@ class WebApp:
         # Quick runs answer this request as before; slow ones move to a page that follows their progress.
         if job.finished.wait(self.wait_seconds):
             return self.finished_page(job)
-        return redirect(f"/jobs/{job.token}")
+        return redirect(f"{self.root}/jobs/{job.token}")
 
     def start_job(self, spec: FunctionSpec, fields: Fields, values: dict[str, Any]) -> Job:
         job = Job(secrets.token_urlsafe(16), spec, fields, values)
@@ -219,16 +305,17 @@ class WebApp:
     def job_page(self, token: str) -> Response:
         job = self.jobs.get(token)
         if job is None:
-            return not_found()
+            return not_found(self.root)
         if job.finished.is_set():
             return self.finished_page(job)
-        return running_page(job, back_link=len(self.specs) > 1)
+        return running_page(job, back_link=len(self.specs) > 1, root=self.root)
 
     def finished_page(self, job: Job) -> Response:
         # Built once, so reloading a finished job's page shows the same result and download links.
         if job.result_html is None:
             if job.error is not None:
-                job.result_html = error_box(job.error)
+                partial = self.result_box(job.result) if job.result else ""
+                job.result_html = partial + error_box(job.error)
             else:
                 job.result_html = self.result_box(job.result, self.commands_html(job.spec, job.values))
         return self.form_page(job.spec, job.fields, result_html=job.result_html)
@@ -299,8 +386,10 @@ class WebApp:
                 return None
             return saved if param.kind == "list" else saved[0]
 
+        if param.kind == "list" and param.item_kind == "choice":
+            return fields.get(param.name) or None
         text = first(fields, param.name)
-        if param.kind == "list":
+        if param.kind in ("list", "dict"):
             lines = [line.strip() for line in text.splitlines() if line.strip()]
             return lines or None
         if not text.strip():
@@ -337,6 +426,9 @@ class WebApp:
         elif isinstance(result, (list, tuple)) and any(is_file_result(item) for item in result):
             # Each file gets its own link; anything else in the list is still shown as text.
             parts = [self.file_link(item) if is_file_result(item) else text_block(item) for item in result]
+        elif (rows := table_rows(result)) is not None:
+            # The JSON stays one click away, so the Copy button still gives the exact data.
+            parts = [table_block(rows), f"<details><summary>JSON</summary>{text_block(rows)}</details>"]
         else:
             parts = [text_block(result)]
         return f'<section class="card result"><h2>Result</h2>{"".join(parts)}{commands_html}</section>'
@@ -345,7 +437,7 @@ class WebApp:
         file = result if isinstance(result, Path) else self.save_result_bytes(bytes(result))
         token = secrets.token_urlsafe(16)
         self.downloads[token] = file
-        link = f"/download/{token}"
+        link = escape(f"{self.root}/download/{token}")
         name = escape(file.name)
         image = f'<img src="{link}" alt="{name}">' if file.suffix.lower() in IMAGE_SUFFIXES else ""
         return f'<div class="file">{image}<a href="{link}" download="{name}">Download {name}</a></div>'
@@ -364,19 +456,22 @@ class WebApp:
         submitted = fields is not None
         fields = fields or {}
         errors = errors or {}
-        back = '<header><a href="/">&larr; All functions</a></header>' if len(self.specs) > 1 else ""
+        back = back_header(self.root) if len(self.specs) > 1 else ""
         description = f'<p class="description">{escape(spec.description)}</p>' if spec.description else ""
-        inputs = "".join(render_input(param, fields, errors, submitted) for param in spec.params)
+        focus = focus_target(spec, errors)
+        inputs = "".join(render_input(param, fields, errors, submitted, focus) for param in spec.params)
         body = (
             f"{back}<h1>{escape(title_case(spec.name))}</h1>{description}"
-            f'<form class="card" method="post" action="/run/{quote(spec.name)}" enctype="multipart/form-data">'
-            f'{inputs}<button type="submit">Run</button></form>{result_html}'
+            f'<form class="card" method="post" action="{escape(self.root)}/run/{quote(spec.name)}"'
+            ' enctype="multipart/form-data">'
+            f'{inputs}<button type="submit">Run</button></form>{result_html}<script>{PAGE_SCRIPT}</script>'
         )
         return page(title_case(spec.name), body)
 
     def index_page(self) -> Response:
         links = "".join(
-            f'<a href="/run/{quote(spec.name)}">{escape(title_case(spec.name))}<span>{escape(spec.summary)}</span></a>'
+            f'<a href="{escape(self.root)}/run/{quote(spec.name)}">'
+            f"{escape(title_case(spec.name))}<span>{escape(spec.summary)}</span></a>"
             for spec in self.specs.values()
         )
         body = f'<h1>{escape(self.title)}</h1><nav class="card functions">{links}</nav>'
@@ -423,14 +518,81 @@ def guess_suffix(content: bytes) -> str:
     return ".bin"
 
 
+def table_rows(result: Any) -> list[dict[Any, Any]] | None:
+    # A DataFrame is recognised by its to_dict method, so pandas stays optional.
+    if not isinstance(result, (list, tuple, dict)) and callable(getattr(result, "to_dict", None)):
+        try:
+            result = result.to_dict(orient="records")
+        except (TypeError, ValueError):
+            return None
+    if not isinstance(result, (list, tuple)) or not result or not all(isinstance(row, dict) for row in result):
+        return None
+    keys = list(result[0])
+    if not keys or any(set(row) != set(keys) for row in result):
+        return None
+    return list(result)
+
+
+def table_block(rows: list[dict[Any, Any]]) -> str:
+    keys = list(rows[0])
+    # A column of numbers is right-aligned, its heading included, so the digits line up.
+    numeric = {key for key in keys if all(is_number(row[key]) or row[key] is None for row in rows)}
+    number_class = ' class="number"'
+    head = "".join(f'<th scope="col"{number_class if key in numeric else ""}>{escape(str(key))}</th>' for key in keys)
+    body = "".join("<tr>" + "".join(table_cell(row[key]) for key in keys) + "</tr>" for row in rows[:MAX_TABLE_ROWS])
+    note = ""
+    if len(rows) > MAX_TABLE_ROWS:
+        left_out = len(rows) - MAX_TABLE_ROWS
+        note = (
+            f'<p class="table-note">Showing the first {MAX_TABLE_ROWS} of {len(rows)} rows; '
+            f"{left_out} more are in the JSON.</p>"
+        )
+    return f'<div class="table-wrap"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>{note}'
+
+
+def is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def table_cell(value: Any) -> str:
+    if is_number(value):
+        return f'<td class="number">{escape(str(value))}</td>'
+    if value is None:
+        return "<td></td>"
+    plain = to_jsonable(value)
+    text = plain if isinstance(plain, str) else json.dumps(plain, ensure_ascii=False)
+    return f"<td>{escape(text)}</td>"
+
+
 def text_block(value: Any) -> str:
     text = to_text(value)
-    return f"<pre>{escape(text)}</pre>" if text is not None else "<p>Done.</p>"
+    if text is None:
+        return "<p>Done.</p>"
+    # The button starts hidden, so a page without scripts never shows a control that does nothing.
+    return (
+        f'<div class="output"><pre>{escape(text)}</pre>'
+        '<button type="button" class="copy" hidden>Copy</button>'
+        '<span class="copy-status sr-only" role="status"></span></div>'
+    )
 
 
-def render_input(param: Param, fields: Fields, errors: dict[str, str], submitted: bool) -> str:
+def focus_target(spec: FunctionSpec, errors: dict[str, str]) -> str | None:
+    # The first control with an error gets focus after a rejected submit, otherwise the first control.
+    controls = []
+    for param in spec.params:
+        if param.kind == "model":
+            for field in param.fields:
+                name = form_field(field, param).name
+                controls.append((name, name in errors or param.name in errors))
+        else:
+            controls.append((param.name, param.name in errors))
+    flagged = [name for name, has_error in controls if has_error]
+    return (flagged or [name for name, _ in controls] or [None])[0]
+
+
+def render_input(param: Param, fields: Fields, errors: dict[str, str], submitted: bool, focus: str | None) -> str:
     if param.kind != "model":
-        return render_field(param, fields, errors.get(param.name), submitted)
+        return render_field(param, fields, errors.get(param.name), submitted, autofocus=param.name == focus)
     # A model's fields are grouped under its name, each named like "size.width" in the form.
     marker = ' <span class="required">*</span>' if param.required else ""
     help_html = f'<p class="help">{escape(param.help)}</p>' if param.help else ""
@@ -441,6 +603,7 @@ def render_input(param: Param, fields: Fields, errors: dict[str, str], submitted
             errors.get(form_field(field, param).name),
             submitted,
             title_case(field.name),
+            autofocus=form_field(field, param).name == focus,
         )
         for field in param.fields
     )
@@ -456,7 +619,14 @@ def form_field(field: Param, model: Param) -> Param:
     return replace(field, name=f"{model.name}.{field.name}", default=default)
 
 
-def render_field(param: Param, fields: Fields, error: str | None, submitted: bool = False, label: str = "") -> str:
+def render_field(
+    param: Param,
+    fields: Fields,
+    error: str | None,
+    submitted: bool = False,
+    label: str = "",
+    autofocus: bool = False,
+) -> str:
     label = escape(label or title_case(param.name))
     marker = ' <span class="required">*</span>' if param.required and param.kind != "bool" else ""
     name = escape(param.name)
@@ -466,14 +636,41 @@ def render_field(param: Param, fields: Fields, error: str | None, submitted: boo
     accessibility = f' aria-describedby="{" ".join(description_ids)}"' if description_ids else ""
     if error:
         accessibility += ' aria-invalid="true"'
+    if autofocus:
+        accessibility += " autofocus"
 
     if param.kind == "bool":
         checked = param.name in fields if submitted else param.default is True
         control = f'<input type="checkbox" id="{name}" name="{name}"{accessibility}{" checked" if checked else ""}>'
         return f'<div class="field checkbox"><label for="{name}">{control} {label}</label>{help_html}{error_html}</div>'
 
+    if param.kind == "list" and param.item_kind == "choice":
+        control = render_choice_list(param, fields, submitted, accessibility)
+        return (
+            f'<div class="field"><span class="field-label">{label}{marker}</span>{help_html}{control}{error_html}</div>'
+        )
     control = render_control(param, current_text(param, fields), accessibility)
     return f'<div class="field"><label for="{name}">{label}{marker}</label>{help_html}{control}{error_html}</div>'
+
+
+def render_choice_list(param: Param, fields: Fields, submitted: bool, accessibility: str = "") -> str:
+    # One checkbox per choice; after a failed submit the ticked boxes stay ticked.
+    if submitted:
+        selected = set(fields.get(param.name, []))
+    elif isinstance(param.default, (list, tuple, set, frozenset)):
+        selected = {choice_label(item) for item in param.default}
+    else:
+        selected = set()
+    name = escape(param.name)
+    boxes = []
+    for label in param.choice_labels:
+        box_id = escape(f"{param.name}-{label}")
+        checked = " checked" if label in selected else ""
+        boxes.append(
+            f'<label class="choice" for="{box_id}"><input type="checkbox" id="{box_id}" name="{name}" '
+            f'value="{escape(label)}"{accessibility}{checked}> {escape(label)}</label>'
+        )
+    return "".join(boxes)
 
 
 def render_control(param: Param, text: str, accessibility: str = "") -> str:
@@ -492,6 +689,8 @@ def render_control(param: Param, text: str, accessibility: str = "") -> str:
         return f"<select {attrs}>{blank}{options}</select>"
     if param.kind == "list":
         return f'<textarea {attrs} placeholder="One item per line"{required}>{escape(text)}</textarea>'
+    if param.kind == "dict":
+        return f'<textarea {attrs} placeholder="One key=value per line"{required}>{escape(text)}</textarea>'
     if param.kind in ("int", "float"):
         step = "1" if param.kind == "int" else "any"
         return f'<input type="number" step="{step}" {attrs} value="{escape(text)}"{required}>'
@@ -508,7 +707,11 @@ def current_text(param: Param, fields: Fields) -> str:
     if param.required or param.default is None:
         return ""
     if param.kind == "list":
-        return "\n".join(map(str, param.default))
+        return "\n".join(
+            item.isoformat() if hasattr(item, "isoformat") else choice_label(item) for item in param.default
+        )
+    if param.kind == "dict":
+        return "\n".join(f"{key}={item}" for key, item in param.default.items())
     if param.kind in ("date", "datetime") and isinstance(param.default, param.base_type):
         if param.kind == "datetime":
             if param.default.utcoffset() is not None or param.default.microsecond % 1000:
@@ -519,7 +722,7 @@ def current_text(param: Param, fields: Fields) -> str:
     return choice_label(param.default)
 
 
-def running_page(job: Job, back_link: bool) -> Response:
+def running_page(job: Job, back_link: bool, root: str = "") -> Response:
     spec = job.spec
     elapsed = f"{time.monotonic() - job.started:.0f} seconds so far."
     if job.progress is None:
@@ -528,7 +731,7 @@ def running_page(job: Job, back_link: bool) -> Response:
         done, total, message = job.progress
         bar = f'<progress value="{done:g}" max="{total:g}"></progress>' if total else "<progress></progress>"
         status = progress_text(done, total, message)
-    back = '<header><a href="/">&larr; All functions</a></header>' if back_link else ""
+    back = back_header(root) if back_link else ""
     body = (
         f"{back}<h1>{escape(title_case(spec.name))}</h1>"
         f'<section class="card result running" aria-live="polite"><h2>Running</h2>{bar}'
@@ -551,12 +754,16 @@ def message_page(status: int, title: str, message: str) -> Response:
     return page(title, f"<h1>{escape(title)}</h1><p>{escape(message)}</p>", status=status)
 
 
-def login_page(error: str = "", status: int = 200) -> Response:
+def back_header(root: str) -> str:
+    return f'<header><a href="{escape(root)}/">&larr; All functions</a></header>'
+
+
+def login_page(error: str = "", status: int = 200, root: str = "") -> Response:
     error_html = f'<p class="field-error" id="token-error">{escape(error)}</p>' if error else ""
     accessibility = ' aria-describedby="token-error" aria-invalid="true"' if error else ""
     body = (
         "<h1>Log in</h1><p>This server asks for a token before it runs anything.</p>"
-        '<form class="card" method="post" action="/login">'
+        f'<form class="card" method="post" action="{escape(root)}/login">'
         '<div class="field"><label for="token">Token</label>'
         f'<input type="password" id="token" name="token"{accessibility}'
         ' autocomplete="current-password" required autofocus>'
@@ -578,8 +785,21 @@ def clean_path(path: str) -> str:
     return unquote(path.split("?")[0])
 
 
-def not_found() -> Response:
-    return page("Not found", '<h1>Not found</h1><p><a href="/">Back to the start</a></p>', status=404)
+def not_found(root: str = "") -> Response:
+    return page("Not found", f'<h1>Not found</h1><p><a href="{escape(root)}/">Back to the start</a></p>', status=404)
+
+
+def proxy_note(root: str) -> str:
+    return f"\nanyface: links start with {root}, for a reverse proxy that serves this under that path" if root else ""
+
+
+def clean_root_path(text: str | None) -> str:
+    # "/tools", "tools" and "/tools/" all mean the same sub-path; "/" or nothing means none.
+    parts = [part for part in (text or "").split("/") if part]
+    for part in parts:
+        if not ROOT_PATH_PART.fullmatch(part) or part in (".", ".."):
+            raise ValueError(f"--root-path can only hold letters, digits and - . _ ~ between slashes, not {text!r}.")
+    return "".join(f"/{part}" for part in parts)
 
 
 def title_case(name: str) -> str:
@@ -637,9 +857,9 @@ def make_handler(app: WebApp) -> type[BaseHTTPRequestHandler]:
             except ValueError:
                 self.send(message_page(400, "Bad request", "The request had an invalid Content-Length."))
                 return
-            if length > MAX_BODY_BYTES:
-                limit = MAX_BODY_BYTES // (1024 * 1024)
-                self.send(message_page(413, "Too large", f"Uploads are limited to {limit} MB per request."))
+            if length > app.max_body_bytes:
+                message = f"Uploads are limited to {app.max_upload_mb} MB per request."
+                self.send(message_page(413, "Too large", message))
                 self.close_connection = True
                 return
 
@@ -667,16 +887,20 @@ def serve_web(
     token: str | None = None,
     command: Sequence[str] | None = None,
     open_browser: bool = False,
+    root_path: str = "",
+    max_upload_mb: int = DEFAULT_MAX_UPLOAD_MB,
 ) -> None:
-    app = WebApp(specs, title, bind_host=host, token=token, command=command)
+    app = WebApp(
+        specs, title, bind_host=host, token=token, command=command, root_path=root_path, max_upload_mb=max_upload_mb
+    )
     try:
-        server = ThreadingHTTPServer((host, port), make_handler(app))
+        server = FormServer((host, port), make_handler(app))
     except OSError as error:
         app.close()
-        raise SystemExit(f"anyface: can't use port {port} ({error.strerror}). Pick another one with --port.") from None
+        raise SystemExit(port_message(port, error)) from None
 
     warn_if_public(host, "web form", protected=token is not None)
-    print(f"anyface: web form running at http://{display_host(host)}:{port}  (Ctrl+C to stop)")
+    print(f"anyface: web form running at http://{display_host(host)}:{port}  (Ctrl+C to stop){proxy_note(app.root)}")
     if open_browser:
         from anyface.browser import open_browser as open_page
 
@@ -689,6 +913,54 @@ def serve_web(
     finally:
         server.server_close()
         app.close()
+
+
+def check_port_free(host: str, port: int) -> None:
+    # uvicorn prints a raw bind error, and only after the "running at" line, so the API modes check first.
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    try:
+        with socket.socket(family, socket.SOCK_STREAM) as probe:
+            if sys.platform != "win32":
+                # Like uvicorn, so a port left in TIME_WAIT by a restart still counts as free.
+                probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            probe.bind((host, port))
+    except OSError as error:
+        raise SystemExit(port_message(port, error)) from None
+
+
+def port_message(port: int, error: OSError) -> str:
+    return f"anyface: can't use port {port} ({error.strerror}). Pick another one with --port."
+
+
+def start_web(
+    specs: list[FunctionSpec],
+    title: str,
+    host: str,
+    port: int,
+    token: str | None = None,
+    command: Sequence[str] | None = None,
+    max_upload_mb: int = DEFAULT_MAX_UPLOAD_MB,
+) -> RunningServer:
+    app = WebApp(specs, title, bind_host=host, token=token, command=command, max_upload_mb=max_upload_mb)
+    try:
+        server = FormServer((host, port), make_handler(app))
+    except OSError as error:
+        app.close()
+        raise port_error(port, error) from None
+
+    warn_if_public(host, "web form", protected=token is not None)
+    url = local_url(host, server.server_address[1])
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
+    thread.start()
+    print(f"anyface: web form running at {url}")
+
+    def stop() -> None:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+        app.close()
+
+    return RunningServer(url, stop)
 
 
 def local_url(host: str, port: int) -> str:

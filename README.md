@@ -4,7 +4,7 @@
 
 **Write a Python function once. Get a CLI, a web form, a REST API and an MCP tool.**
 
-[Quick Start](#2-quick-start) · [Usage](#4-usage) · [Security](#6-security) · [Contributing][contributing-link] · [Issues][issues-link]
+[Documentation][docs-link] · [Quick Start](#2-quick-start) · [Usage](#4-usage) · [Security](#6-security) · [Contributing][contributing-link] · [Issues][issues-link]
 
 </div>
 
@@ -93,6 +93,27 @@ pip install "anyface-py[all]"      # everything
 > [!NOTE]
 > The package is called **`anyface-py`** on PyPI, because PyPI treats `anyface` as too close to an unrelated package. Everything else is `anyface`: you write `from anyface import anyface`, and the command is `anyface`.
 
+### Run without installing
+
+You can run anyface without installing it first. With [uv](https://docs.astral.sh/uv/):
+
+```bash
+uvx --from "anyface-py[all]" anyface --help
+```
+
+Or with [pipx](https://pipx.pypa.io/):
+
+```bash
+pipx run --spec "anyface-py[all]" anyface --help
+```
+
+Drop `[all]` if you only need the core package:
+
+```bash
+uvx --from anyface-py anyface --help
+pipx run --spec anyface-py anyface --help
+```
+
 ### Development installation
 
 ```bash
@@ -117,6 +138,8 @@ ruff check .
 | `src/anyface/security.py` | Host and origin checks, and the warning for public addresses. |
 | `src/anyface/launcher.py` | The `anyface` command for serving existing scripts. |
 | `examples/` | Runnable demos: image resizing, CSV summaries, text tools, a unit converter, QR codes, Markdown to HTML and an async page fetch. |
+| `examples/deploy/`, `examples/huggingface-space/` | The files the deployment guides use, built and checked in CI. |
+| `docs/` | The documentation site, built with MkDocs Material (`pip install -e ".[docs]"`, then `mkdocs serve`). |
 | `tests/` | The test suite. |
 
 ## `4` [Usage](#4-usage)
@@ -134,22 +157,44 @@ ruff check .
 
 Use both flags, `--web --api`, to serve the form and the API from one process on one port. The form stays at `/` and the API moves under `/api`, with its docs at `/api/docs`.
 
+The web form refuses requests larger than 200 MB. Change that with `--max-upload-mb`, for example `python app.py --web --max-upload-mb 50` on a public server, or a larger number for video files on your own machine. It works with `--web` and `--web --api`.
+
 Under each result, the web form shows the same call as a command line, and as a `curl` request when the API is served too, so a run that worked in the browser can go straight into a script. With `--token-env`, the `curl` line reads the token from `$ANYFACE_TOKEN` and never shows it. Runs that uploaded a file skip both lines, because the file only exists on the server.
 
+A result that is a list of dicts with the same keys, or a pandas DataFrame, is shown in the web form as a table with one column per key, and the JSON stays one click away under it. Tables show the first 500 rows.
+
 Add `--reload` to `--web`, `--api` or both while you are building a tool. The server restarts on the same host, port and token whenever the script, or a `.py` file next to it, is saved. A save with a syntax error prints the error and waits for the next save instead of exiting. `--reload` does not work with `--mcp`, because MCP clients start and restart a stdio server themselves.
+
+### Streaming generator output
+
+A generator function streams each item as it is produced, which suits log tailers, batch jobs and token streams:
+
+```python
+from pathlib import Path
+
+from anyface import anyface
+
+@anyface
+def process(folder: Path):
+    for file in sorted(folder.iterdir()):
+        yield f"done: {file.name}"
+```
+
+`async def ... yield` works the same way. The CLI prints each item on its own line as soon as it arrives, the REST API streams newline-delimited JSON (`application/x-ndjson`, one `{"result": ...}` object per line), and MCP clients get each item as a progress notification and the full list as the result. The web form has no live updates, so it shows every item once the function finishes. If the function raises halfway through, the items already sent stay sent and the stream ends with a clear error: a message on stderr and exit status 1 on the CLI, an `{"error": ...}` line from the REST API, a tool error in MCP, and the partial output above the error in the web form.
 
 ### No-code mode
 
 Use the `anyface` command to serve functions from a file or module you don't want to edit:
 
 ```bash
-anyface tools.py --web                     # every public function in tools.py
-anyface tools.py:resize photo.jpg          # one function, on the command line
-anyface tools.py:resize,crop --api         # several functions
-anyface mypackage.images:resize --mcp      # a function from an installed module
+anyface tools.py --web                          # every public function in tools.py
+anyface tools.py --web --title "Image tools"    # custom heading, tab title, and MCP name
+anyface tools.py:resize photo.jpg               # one function, on the command line
+anyface tools.py:resize,crop --api              # several functions
+anyface mypackage.images:resize --mcp           # a function from an installed module
 ```
 
-Functions with parameter types anyface doesn't support yet, such as `dict`, are skipped with a short note.
+Functions with parameter types anyface doesn't support yet, such as `complex`, are skipped with a short note.
 
 ### Calling the REST API
 
@@ -159,6 +204,14 @@ curl -X POST http://127.0.0.1:8000/resize \
      -d '{"image": "photo.jpg", "width": 400}'
 # {"result": "photo-400px.jpg"}
 ```
+
+A browser app on another origin, such as a React app on `localhost:5173`, can call the REST API when you name its origin with the repeatable `--cors-origin` option:
+
+```bash
+python app.py --api --cors-origin http://localhost:5173 --cors-origin https://myapp.example
+```
+
+Only the named origins get CORS headers, and `Authorization` and `Content-Type` are allowed so `--token-env` keeps working from the browser. Without the option no CORS headers are sent. A wildcard `*` is accepted only when no token is set.
 
 Both the web form and the REST API serve `GET /health` for Docker, Kubernetes and load balancer checks. It returns `{"status": "ok"}` with status 200, works with or without a token, and does not call any user function.
 
@@ -172,6 +225,19 @@ For Claude Desktop, add the server to `claude_desktop_config.json`, using absolu
     "image-tools": {
       "command": "anyface",
       "args": ["/path/to/tools.py", "--mcp"]
+    }
+  }
+}
+```
+
+With uvx, no install is needed. Claude Desktop config:
+
+```json
+{
+  "mcpServers": {
+    "image-tools": {
+      "command": "uvx",
+      "args": ["--from", "anyface-py[all]", "anyface", "/path/to/tools.py", "--mcp"]
     }
   }
 }
@@ -201,6 +267,14 @@ claude mcp add image-tools -- anyface /path/to/tools.py --mcp
 
 In every client, use absolute paths, and make sure the `anyface` command is on the `PATH` that the client starts with. If it is not, give the full path to it in `command`.
 
+To share a running server with several clients, start Streamable HTTP instead of stdio:
+
+```bash
+anyface /path/to/tools.py --mcp --http --host 127.0.0.1 --port 8000 --token-env ANYFACE_TOKEN
+```
+
+Set `ANYFACE_TOKEN` to a secret of at least 16 characters in the server environment. Configure the client with the Streamable HTTP URL `http://127.0.0.1:8000/mcp` and send the same secret in the `Authorization: Bearer <token>` header. Omit `--token-env` to run locally without a token.
+
 ### Several functions in one file
 
 ```bash
@@ -208,6 +282,18 @@ python text_tools.py word-count "the quick brown fox"
 python text_tools.py slugify "Hello World" --separator _
 python text_tools.py --web     # a start page links to each function
 ```
+
+### Shell completion
+
+`--completion bash`, `zsh` or `powershell` prints a completion script for the command line: function names, `--options`, and the choices of a `Literal` or `Enum`, plus the server options after `--web`, `--api` or `--mcp`. It needs no extra package.
+
+```bash
+source <(./text_tools.py --completion bash)                     # in ~/.bashrc
+source <(./text_tools.py --completion zsh)                      # in ~/.zshrc, after compinit
+./text_tools.py --completion powershell | Out-String | Invoke-Expression   # in $PROFILE
+```
+
+The script completes the program by its own name, so use it when you run the tool as `./text_tools.py` (with `chmod +x` and a `#!/usr/bin/env python3` line) or as a command installed with your package, not as `python text_tools.py`. Choices with spaces or quotes are left out.
 
 ### Using it from code
 
@@ -224,6 +310,19 @@ def resize(...): ...
 app.run(["--web", "--port", "9000"])
 ```
 
+### In a notebook
+
+`app.run(["--web"])` blocks the cell until you interrupt the kernel. In Jupyter, use `serve()` instead: it starts the server in the background, prints the address and returns at once, so you can keep working while the form is up.
+
+```python
+server = app.serve(web=True, port=8000)
+server.url          # 'http://127.0.0.1:8000'
+# ... keep working in the notebook ...
+server.stop()       # frees the port, so serve() can be called again
+```
+
+`serve(api=True)` serves the REST API instead, and `serve(web=True, api=True)` serves both on one port, with the API under `/api`, just like `--web --api`. The same safety applies as on the command line: the server listens on `127.0.0.1` unless you pass `host=`, requests addressed to other hosts are rejected on a local bind, a public bind prints a warning, and `token_env="ANYFACE_TOKEN"` (or `token_env=True` for that default name) requires the token from that environment variable. Calling `serve()` on a port that is already taken raises a clear error instead of a traceback.
+
 ## `5` [Supported Types](#5-supported-types)
 
 | Type hint | CLI | Web form | REST API and MCP |
@@ -236,8 +335,11 @@ app.run(["--web", "--port", "9000"])
 | `Decimal`, `UUID` | value | text box | string |
 | `Literal["a", "b"]` or an `Enum` | one of the choices | dropdown | enum |
 | `list[str]`, `list[int]`, `list[float]` | several values | one item per line | array |
+| `list[Literal[...]]`, `list[Enum]` | several choices | one checkbox per choice | array of enum |
+| `list[date]`, `list[datetime]` | several values | one item per line | array of string (`date` / `date-time`) |
 | `list[Path]` | several paths | multi-file upload | array of paths |
 | `tuple[X, ...]`, `set[X]`, `frozenset[X]` | like a list | like a list | array |
+| `dict[str, X]` with `X` as `str`, `int`, `float` or `bool` | `--labels key=value`, repeated | one `key=value` per line | object |
 | a dataclass or Pydantic model | `--size-width` per field | grouped fields | object |
 | `X \| None` or `Optional[X]` | optional | optional | nullable |
 
@@ -325,6 +427,16 @@ python app.py --api --host 0.0.0.0 --token-env ANYFACE_TOKEN
 > [!WARNING]
 > Without `--token-env`, anyone who can reach a server on `--host 0.0.0.0` can run your functions, and anyface prints a warning when you do this. anyface serves plain HTTP, so on an untrusted network put a TLS proxy such as Caddy in front, or the token can be read in transit. `Path` parameters are real file paths, so through the REST API and MCP, the caller chooses which file your function reads.
 
+### Behind a reverse proxy on a sub-path
+
+When a proxy serves anyface under a sub-path such as `https://example.com/tools/`, pass the same path with `--root-path`, so every link, redirect and form action starts with it, and the API docs fetch their schema from the right place:
+
+```bash
+python app.py --web --api --root-path /tools
+```
+
+The proxy should strip the prefix before passing a request on, as Caddy's `handle_path /tools/*` and nginx's `proxy_pass http://127.0.0.1:8000/;` do. The web form also accepts requests that still carry it. In Git Bash on Windows, write `--root-path tools`, since Git Bash turns an argument like `/tools` into a Windows path.
+
 The full policy, and how to report a vulnerability privately, are in [SECURITY.md][security-link].
 
 ## `7` [Comparison](#7-comparison)
@@ -332,14 +444,35 @@ The full policy, and how to report a vulnerability privately, are in [SECURITY.m
 | | CLI | Web form | REST API | MCP | Works from plain type hints | Core dependencies |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: |
 | **anyface** | Yes | Yes | Yes | Yes | Yes | None |
-| Typer | Yes | — | — | — | Yes | A few |
-| FastAPI | — | — | Yes | — | Yes | Several |
-| MCP SDK / FastMCP | — | — | — | Yes | Yes | Several |
-| Gradio | — | Yes | Yes | Yes | No, you declare components | Many |
+| [Typer](https://typer.tiangolo.com) | Yes | — | — | — | Yes | A few |
+| [Click](https://click.palletsprojects.com) | Yes | — | — | — | No, you declare types in decorators | None |
+| [FastAPI](https://fastapi.tiangolo.com) | — | — | Yes | — | Yes | Several |
+| [MCP SDK / FastMCP](https://py.sdk.modelcontextprotocol.io/) | — | — | — | Yes | Yes | Several |
+| [Gradio](https://www.gradio.app/docs) | — | Yes | Yes | Yes | No, you declare components | Many |
+| [Streamlit](https://docs.streamlit.io) | — | Yes | Experimental | Experimental | No, you write the UI with `st.*` calls | Many |
 
-Gradio and Streamlit are the better choice for a custom-designed app. anyface is for making a function available everywhere with no interface code at all.
+Streamlit's agent API (its REST and MCP endpoints) is experimental and off by default. Turn it on with `server.enableAgentApi`.
 
-## `8` [FAQ](#8-faq)
+**When to use something else**
+
+- **Typer**: CLIs with nested subcommand groups. anyface makes each function one flat subcommand.
+- **Click**: CLIs that need fine control over options, prompts and command groups.
+- **FastAPI**: a full web service with its own routes, middleware and authentication.
+- **MCP SDK / FastMCP**: MCP servers that need resources or prompts, not only tools.
+- **Gradio**: ML demos with rich media, such as image, audio and video input and output.
+- **Streamlit**: data dashboards with charts and filters that change as people interact with them.
+
+## `8` [Built with anyface](#8-built-with-anyface)
+
+Tools people have made with anyface, starting with the examples in this repository:
+
+- [CSV summary](examples/csv_summary.py) (CLI, web form, REST API): summarizes each column of a CSV file, with the minimum, maximum and mean for number columns and a count of distinct values for the rest.
+- [Image resizer](examples/resize_image.py) (CLI, web form, MCP): resizes a picture to a chosen width, optionally converting it to black and white.
+- [Text tools](examples/text_tools.py) (CLI, web form): counts words, makes URL-friendly slugs and changes the case of lines of text, as three functions in one file.
+
+Built something with anyface? Open a pull request adding your tool to this list; small scripts count too. [CONTRIBUTING.md][contributing-link] explains how to add an entry.
+
+## `9` [FAQ](#9-faq)
 
 **Does my function change?**
 No. `@anyface` registers the function and returns it unchanged.
@@ -354,25 +487,25 @@ Windows sometimes reserves that port range. anyface reports this clearly. Choose
 You get a clear error when the function is registered, naming the parameter and its type. The `anyface` command skips that function with a note instead.
 
 **Can I deploy it publicly?**
-Yes, with `--token-env` and behind a TLS proxy, or on a VPN. See [Requiring a token](#requiring-a-token).
+Yes, with `--token-env` and behind a TLS proxy, or on a VPN. The [Docker and Caddy guide][deploy-link] sets up a container with token login and HTTPS, and the [Hugging Face Spaces guide][spaces-link] puts a tool online for free. See also [Requiring a token](#requiring-a-token).
 
-## `9` [Roadmap](#9-roadmap)
+## `10` [Roadmap](#10-roadmap)
 
 - [x] Pydantic models and dataclasses as parameters
 - [x] Progress reporting for long-running functions in the web form
 - [ ] Enforce min, max and length limits from `Annotated` metadata (#16)
-- [ ] MCP over Streamable HTTP with `--mcp --http` (#17)
+- [x] MCP over Streamable HTTP with `--mcp --http` (#17)
 - [x] Serving `--web` and `--api` from one process
 - [x] Optional token authentication for servers on public addresses
 
 Suggestions are welcome in [Issues][issues-link].
 
-## `10` [Contributing](#10-contributing)
+## `11` [Contributing](#11-contributing)
 
 Contributions of all kinds are welcome: bug reports, ideas, documentation and code.
 
 - **New here?** Issues labelled [good first issue][good-first-issue-link] are small, well-defined starting points.
-- **Want something bigger?** Issues labelled [help wanted][help-wanted-link] follow the [roadmap](#9-roadmap).
+- **Want something bigger?** Issues labelled [help wanted][help-wanted-link] follow the [roadmap](#10-roadmap).
 - **Have a question, or built something with anyface?** Start a thread in [Discussions][discussions-link].
 - **Found a bug or have a concrete feature request?** [Open an issue][new-issue-link].
 
@@ -392,6 +525,9 @@ anyface is [MIT][license-link] licensed. Copyright © 2026 Tejo Sridhar M V S.
 
 [pypi-shield]: https://img.shields.io/pypi/v/anyface-py?style=flat-square&label=PyPI&color=3775A9
 [pypi-link]: https://pypi.org/project/anyface-py/
+[docs-link]: https://tejo0507.github.io/anyface/
+[deploy-link]: https://tejo0507.github.io/anyface/deploy/
+[spaces-link]: https://tejo0507.github.io/anyface/huggingface-spaces/
 [stars-shield]: https://img.shields.io/github/stars/Tejo0507/anyface?style=flat-square&label=stars
 [stars-link]: https://github.com/Tejo0507/anyface/stargazers
 [good-first-issue-link]: https://github.com/Tejo0507/anyface/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22
