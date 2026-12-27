@@ -4,6 +4,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+- A generator with a return type hint, such as `-> Iterator[int]`, works over MCP. Every call used to fail with "doesn't match its return type hint".
+- A function that promises a `tuple` and returns a named tuple works over MCP.
+- The REST API and MCP take numbers, lists and other JSON values for parameters without a type hint and for a plain `list` or `dict`. They used to accept only text there, so `def bmi(weight, height)` refused `70`. Text from the command line and the web form still arrives as text.
+- `anyface math:sqrt` and other functions from built-in modules start instead of crashing.
+- `anyface module:name` prints one clear line when the function can't be used, instead of a traceback.
+
+### Changed
+- When a function raises a `TypeError` after values without a precise type hint arrived as text, the message says so and suggests a hint.
+
 ## [1.0.0] - 2026-12-28
 
 The core is rebuilt around one parameter tree and one execution engine, which all four interfaces share. Most programs work unchanged. [Upgrading to 1.0](https://tejo0507.github.io/anyface/migration/) lists what behaves differently.

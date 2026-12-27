@@ -31,7 +31,7 @@ One parameter tree is built from each function's type hints. It reads text, chec
 | a dataclass, Pydantic model, `TypedDict` or `NamedTuple` | one option per field, `--size-width` | grouped fields | object |
 | `list[Model]`, `list[list[int]]`, `dict[str, list[int]]` | JSON | JSON box | array or object |
 
-Parameters without a type hint are treated as `str`, or take the type of their default value. `NewType`, type aliases and `Annotated` are looked through. An unsupported type gives a clear error when the function is registered, naming the parameter and its type.
+Parameters without a type hint take the type of their default value. Without a default either, text from the command line and the web form stays text, and the REST API and MCP pass any JSON value on as it is. The same goes for the items of a plain `list` or `dict`. Add a hint such as `float` or `list[float]` when a function needs numbers. `NewType`, type aliases and `Annotated` are looked through. An unsupported type gives a clear error when the function is registered, naming the parameter and its type.
 
 A whole number must be whole: `1.5` is refused for an `int` instead of being cut to `1`, and `true` is refused for a number.
 

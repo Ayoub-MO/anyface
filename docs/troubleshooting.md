@@ -43,6 +43,8 @@ Give it a limit with `--timeout 30`, or `@anyface(timeout=30)` for one function.
 
 ## The result isn't what I expected
 
+**"unsupported operand type(s)" or another `TypeError` about `str`**: the function expects a number, but has no type hint that says so, and text from the command line or the web form stays text. Write `weight: float` instead of `weight`, and `prices: list[float]` instead of `prices: list`.
+
 **"doesn't match its return type hint"** in MCP: the function returned something other than its hint says. MCP clients rely on the published schema, so anyface reports the mismatch instead of sending a wrong result. Fix the hint, or remove it.
 
 **A number shows as `null`**: it was `NaN` or infinite, which JSON can't express.
