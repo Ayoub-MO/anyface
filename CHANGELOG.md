@@ -29,7 +29,7 @@ The core is rebuilt around one parameter tree and one execution engine, which al
 - With two required lists, only the first stays positional and the second becomes a required option, such as `--scores 1 2` (#98).
 - `1.9` is refused for an `int` instead of being cut to `1`, and `true` is refused for a number.
 - A field that the function doesn't have is refused by the REST API and MCP instead of being ignored.
-- On an address other than localhost, the REST API takes uploads for `Path` parameters and no longer paths on the server, unless you pass `--allow-server-paths`.
+- On an address other than localhost, the REST API takes uploads for `Path` parameters and no longer paths on the server, unless you pass `--allow-server-paths`. `--mcp --http` follows the same rule, and hides the details of a function's error there.
 - A REST request whose body isn't JSON gets status 415 instead of 422.
 - A web form run's uploads and results are deleted with the run. The last 100 runs are kept.
 - NumPy arrays, pandas and Polars data frames are written as JSON in every interface, and `NaN` as `null`.
@@ -47,9 +47,19 @@ The core is rebuilt around one parameter tree and one execution engine, which al
 - `--help` shows readable names for the options of a model, and no longer prints an empty default.
 
 ### Security
-- The REST API refuses a `POST` sent by another website before the function runs, whichever FastAPI version is installed. Name an origin with `--cors-origin` to allow it.
+- `--mcp --http` refuses a `POST` sent by another website, like the web form and the REST API.
 - Uploads are written to disk as they arrive and never held in memory, and their names are reduced to one safe part on every platform.
 - At most 64 functions run at once unless `--max-runs` says otherwise.
+
+## [0.5.0] - 2026-12-28
+
+### Added
+- `--mcp --http` serves MCP over Streamable HTTP at `/mcp`, so several clients can share one running server. It has the same host check as the REST API, and `--token-env` asks every request for the token. Plain `--mcp` still uses stdio. Thanks to @easedai (#17, #104).
+- `anyface tools.py --web --title "Image tools"` sets the title of the web form, API docs or MCP server, which otherwise is the file's name. It is kept when `--reload` restarts the server. Thanks to @Divyanshgupta2580 (#60, #61).
+- The README shows how to run anyface with `uvx` or `pipx`, without installing it, and how to start an MCP server that way. Thanks to @Hadikashif456 (#113).
+
+### Security
+- The REST API refuses a `POST` sent by another website before the function runs. FastAPI before 0.132 reads a body without a content type as JSON, so with those versions a website could run a function on a visitor's own machine. Origins named with `--cors-origin` still work, and programs such as `curl` aren't affected.
 
 ## [0.4.0] - 2026-12-20
 
@@ -133,7 +143,8 @@ The first public release, published on PyPI as `anyface-py` (`pip install anyfac
 - A warning is printed when a server listens on a non-local address.
 
 [Unreleased]: https://github.com/Tejo0507/anyface/compare/v1.0.0...HEAD
-[1.0.0]: https://github.com/Tejo0507/anyface/compare/v0.4.0...v1.0.0
+[1.0.0]: https://github.com/Tejo0507/anyface/compare/v0.5.0...v1.0.0
+[0.5.0]: https://github.com/Tejo0507/anyface/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Tejo0507/anyface/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Tejo0507/anyface/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Tejo0507/anyface/compare/v0.1.0...v0.2.0

@@ -27,7 +27,7 @@ anyface is built for running your own functions on your own machine. By default:
 - **anyface serves plain HTTP.** On an untrusted network, put a TLS proxy in front, or the token and your data can be read in transit.
 - **Keep the token secret and long.** It is read only from an environment variable, must be at least 16 characters, and is compared in constant time. Anyone who has it can run your functions.
 - **anyface is not a sandbox.** Functions run in the server's process with all of its rights. Don't expose functions that run commands or code from their input to people you don't trust.
-- **`Path` parameters are real file paths.** On `127.0.0.1` and over MCP, the caller chooses the path, and your function can read whatever that path points to. A `str` that your function opens as a file is never checked. Validate paths inside your function if that matters.
+- **`Path` parameters are real file paths.** On `127.0.0.1` and in an MCP server over stdio, the caller chooses the path, and your function can read whatever that path points to. A `str` that your function opens as a file is never checked. Validate paths inside your function if that matters.
 - **There is one token for everyone.** anyface has no user accounts, permissions or rate limits per person.
 - **A timeout ends the wait, not the work.** Python can't stop a plain function from outside, so it goes on in the background until it returns.
 - **MCP gives an AI assistant your function.** Whatever the function can do, the assistant can ask it to do. Expose only functions you're comfortable with.
