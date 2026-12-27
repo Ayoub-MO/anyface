@@ -51,7 +51,7 @@ The script completes the program by its own name. Use it when you run the tool a
 
 ## Server options
 
-`--web` and `--api` take these options. `--timeout` and `--max-runs` also work with `--mcp`. `python app.py --web --help` lists them all.
+`--web` and `--api` take these options. `--timeout` and `--max-runs` also work with `--mcp`, and `--mcp --http` takes `--host`, `--port`, `--token-env`, `--allow-host` and `--allow-server-paths` too. `python app.py --web --help` lists them all.
 
 | Option | What it does |
 | --- | --- |
@@ -61,6 +61,7 @@ The script completes the program by its own name. Use it when you run the tool a
 | `--reload` | Restart the server whenever the script, or a `.py` file next to it, is saved. |
 | `--cors-origin ORIGIN` | Let a browser app on `ORIGIN` call the REST API. Repeat it for several origins. |
 | `--root-path PREFIX` | Start every link with `PREFIX`, for a reverse proxy that serves anyface under a sub-path. |
+| `--http` | With `--mcp`, serve MCP over [Streamable HTTP](mcp.md#sharing-one-server-over-http) instead of stdio. |
 | `--timeout SECONDS` | Give up on a function after `SECONDS`. The default is no limit. |
 | `--max-runs N` | Refuse new runs while `N` are in progress. The default is 64. |
 | `--max-upload-mb MB` | Refuse requests larger than `MB` megabytes. The default is 200. |

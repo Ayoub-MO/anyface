@@ -49,7 +49,7 @@ A `Path` parameter is a file your function opens, so whoever chooses the path ch
 
 - The web form takes uploads. The path your function gets is always a fresh temporary file.
 - The REST API takes uploads everywhere. A path in a JSON request works on `127.0.0.1` only, unless you pass `--allow-server-paths`.
-- An MCP client runs on your machine as you, and may name any file you can open.
+- An MCP client over stdio runs on your machine as you, and may name any file you can open. With `--mcp --http`, that holds on `127.0.0.1` only, unless you pass `--allow-server-paths`.
 
 A `str` parameter that your function opens as a file isn't covered by any of this. Check it yourself.
 

@@ -60,6 +60,7 @@ The `anyface` command serves functions from an existing file or module:
 
 ```bash
 anyface tools.py --web                     # every public function in tools.py
+anyface tools.py --web --title "Images"    # with a title of your own
 anyface tools.py:resize photo.jpg          # one function, on the command line
 anyface tools.py:resize,crop --api         # several functions
 anyface mypackage.images:resize --mcp      # a function from an installed module
@@ -74,4 +75,4 @@ Functions with parameter types anyface doesn't support yet are skipped with a sh
 - [Security](security.md): the defaults, and how to require a token.
 - [Docker and Caddy](deploy.md) or [Hugging Face Spaces](huggingface-spaces.md): putting a tool online.
 - [Troubleshooting](troubleshooting.md): what an error message means and what to do about it.
-- [Upgrading to 1.0](migration.md): what changed since 0.4.
+- [Upgrading to 1.0](migration.md): what changed since 0.5.

@@ -47,7 +47,7 @@ function ── build_spec() ──> FunctionSpec ── Param tree
 - Functions run in the server's own process with its full rights. anyface is not a sandbox.
 - Runs share one process, so a function that holds the interpreter lock slows the others down. Start several processes behind a proxy for heavy work.
 - The web form keeps its results in memory and a temporary folder. They are gone after a restart.
-- MCP runs over stdio only.
+- MCP runs on its own, over stdio or HTTP, and not on the same port as the web form and REST API.
 
 ## Adding an interface
 

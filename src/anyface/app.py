@@ -110,6 +110,10 @@ class App:
             from anyface.rest import serve_api
 
             serve_api(self.specs_for("api"), title, options)
+        elif parsed.http:
+            from anyface.mcp_server import serve_mcp_http
+
+            serve_mcp_http(self.specs_for("mcp"), title, options)
         else:
             from anyface.mcp_server import serve_mcp
 

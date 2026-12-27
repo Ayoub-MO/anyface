@@ -1,6 +1,6 @@
 # Upgrading to 1.0
 
-Most programs work unchanged: `@anyface`, `anyface.run()`, `App`, `serve()`, `Progress`, `build_spec()` and every command-line flag from 0.4 are still there. This page lists what behaves differently, and what to do about it.
+Most programs work unchanged: `@anyface`, `anyface.run()`, `App`, `serve()`, `Progress`, `build_spec()` and every command-line flag from 0.5 are still there. This page lists what behaves differently, and what to do about it.
 
 ## Command line
 
@@ -20,7 +20,7 @@ Most programs work unchanged: `@anyface`, `anyface.run()`, `App`, `serve()`, `Pr
 
 ## REST API
 
-**A cross-site `POST` is refused with 403** unless its origin is named with `--cors-origin`. Programs such as `curl` send no origin and aren't affected.
+**A cross-site `POST` is refused with 403** unless its origin is named with `--cors-origin`. Programs such as `curl` send no origin and aren't affected. 0.5 already does this.
 
 **A body that isn't JSON gets status 415.** It was 422.
 
@@ -33,6 +33,8 @@ Most programs work unchanged: `@anyface`, `anyface.run()`, `App`, `serve()`, `Pr
 **Results are structured.** A tool with a return type hint publishes an output schema and returns `{"result": ...}` as structured content, next to the same text as before.
 
 **A result has to match its hint.** A function hinted `-> int` that returns text is now a tool error. Fix the hint, or remove it.
+
+**`--mcp --http` on a public address is stricter.** A client can't name files on the server for a `Path` parameter, unless you pass `--allow-server-paths`, and a function's error is printed in the server's terminal instead of being sent. Nothing changes on `127.0.0.1` or over stdio.
 
 **The minimum SDK version is 1.22.** Older versions don't work with current releases of Pydantic. Uvicorn's minimum is 0.31.1.
 
