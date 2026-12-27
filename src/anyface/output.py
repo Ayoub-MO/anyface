@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from anyface.convert import duration_text
+from anyface.errors import well_formed
 from anyface.registry import CUSTOM_TYPES, format_custom
 
 FILE_SIGNATURES = (
@@ -21,7 +22,7 @@ FILE_SIGNATURES = (
     (b"%PDF-", ".pdf"),
     (b"PK\x03\x04", ".zip"),
 )
-PLAIN_TYPES = (str, int, bool, type(None))
+PLAIN_TYPES = (int, bool, type(None))
 LISTED_TYPES = (
     collections.abc.Sequence,
     collections.abc.Set,
@@ -33,6 +34,8 @@ LISTED_TYPES = (
 def to_jsonable(value: Any, parents: frozenset[int] = frozenset()) -> Any:
     if type(value) in PLAIN_TYPES:
         return value
+    if type(value) is str:
+        return well_formed(value)
     if isinstance(value, enum.Enum):
         return value.name
     if CUSTOM_TYPES:
@@ -41,10 +44,12 @@ def to_jsonable(value: Any, parents: frozenset[int] = frozenset()) -> Any:
             return to_jsonable(formatted, parents)
     if isinstance(value, float):
         return float(value) if math.isfinite(value) else None
-    if isinstance(value, (str, int)):
+    if isinstance(value, int):
         return value
+    if isinstance(value, str):
+        return well_formed(value)
     if isinstance(value, Path):
-        return str(value)
+        return well_formed(str(value))
     if isinstance(value, (bytes, bytearray, memoryview)):
         return base64.b64encode(value).decode("ascii")
     if isinstance(value, (datetime.date, datetime.time)):
@@ -66,7 +71,7 @@ def to_jsonable(value: Any, parents: frozenset[int] = frozenset()) -> Any:
     if isinstance(value, LISTED_TYPES):
         return [to_jsonable(item, parents) for item in in_order(value)]
     known, plain = plain_data(value)
-    return to_jsonable(plain, parents) if known else str(value)
+    return to_jsonable(plain, parents) if known else well_formed(str(value))
 
 
 def guess_suffix(content: bytes) -> str:
@@ -88,7 +93,7 @@ def in_order(value: Any) -> Any:
 
 
 def key_text(key: Any) -> str:
-    return str(to_jsonable(key)) if not isinstance(key, (str, tuple)) and key is not None else str(key)
+    return well_formed(str(key if isinstance(key, (str, tuple)) or key is None else to_jsonable(key)))
 
 
 def plain_data(value: Any) -> tuple[bool, Any]:
@@ -128,13 +133,14 @@ def to_line(value: Any) -> str:
     return to_json(value)
 
 
-def to_json(value: Any) -> str:
-    return json.dumps(to_jsonable(value), ensure_ascii=False, allow_nan=False)
+def to_json(value: Any, compact: bool = False) -> str:
+    separators = (",", ":") if compact else None
+    return json.dumps(to_jsonable(value), ensure_ascii=False, allow_nan=False, separators=separators)
 
 
 def to_text(value: Any) -> str | None:
-    if value is None:
-        return None
+    if value is None or type(value) is str:
+        return value
     if isinstance(value, float):
         return str(value)
     data = to_jsonable(value)

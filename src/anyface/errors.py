@@ -3,6 +3,10 @@ from __future__ import annotations
 PathPart = str | int
 
 
+def well_formed(text: str) -> str:
+    return text if text.isascii() else text.encode("utf-8", "replace").decode("utf-8")
+
+
 class Key(str):
     __slots__ = ()
 
