@@ -390,7 +390,7 @@ def test_rest_api_validates_and_runs():
     assert client.post("/shout", json={"times": 3}).status_code == 422
     assert client.post("/shout", json={"text": "hi", "case": "sideways"}).status_code == 422
     assert client.post("/shout", json={"text": "hi"}, headers={"Host": "evil.example"}).status_code == 400
-    assert client.post("/shout", content='{"text": "hi"}', headers={"Content-Type": "text/plain"}).status_code == 422
+    assert client.post("/shout", content='{"text": "hi"}', headers={"Content-Type": "text/plain"}).status_code == 415
 
 
 def test_web_and_api_share_one_port():
@@ -642,12 +642,12 @@ def test_web_form_offers_returned_bytes_and_each_returned_file_as_downloads(tmp_
         page = web.handle_post("/run/picture", "application/x-www-form-urlencoded", b"").body.decode()
         assert '<img src="/download/' in page and 'download="result.png"' in page
         download = web.handle_get(re.search(r'href="(/download/[^"]+)"', page)[1])
-        assert download.body == png and download.headers[0][1].startswith("attachment")
+        assert download.file.read_bytes() == png and download.headers[0][1].startswith("attachment")
 
         page = web.handle_post("/run/split", "application/x-www-form-urlencoded", b"").body.decode()
         links = re.findall(r'href="(/download/[^"]+)" download="([^"]+)"', page)
         assert [name for _, name in links] == ["one.txt", "two.csv"]
-        assert [web.handle_get(link).body for link, _ in links] == [b"1", b"2"]
+        assert [web.handle_get(link).file.read_bytes() for link, _ in links] == [b"1", b"2"]
         assert "<pre>not a file</pre>" in page and "<img" not in page
 
 
@@ -973,7 +973,7 @@ def test_dict_parameters_in_every_interface(capsys):
     capsys.readouterr()
     with pytest.raises(SystemExit):
         app.run(["--counts", "apples=many"])
-    assert "counts[apples]: invalid literal for int()" in capsys.readouterr().err
+    assert "counts[apples]: 'many' is not a whole number" in capsys.readouterr().err
     with pytest.raises(SystemExit):
         app.run(["--counts", "apples"])
     assert "counts: expected key=value, got 'apples'" in capsys.readouterr().err
