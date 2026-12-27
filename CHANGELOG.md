@@ -4,6 +4,55 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+The core is rebuilt around one parameter tree and one execution engine, which all four interfaces share. Most programs work unchanged. [Upgrading to 1.0](https://tejo0507.github.io/anyface/migration/) lists what behaves differently.
+
+### Added
+- Models inside models, lists of models, nested lists, unions such as `int | str`, fixed-length tuples, `TypedDict`, `NamedTuple`, `time`, `timedelta`, `bytes`, `Any`, `NewType`, type aliases and the abstract types `Sequence`, `Iterable`, `Mapping` and `Set` work as parameters in every interface (#96).
+- Positional-only parameters, `*args`, `functools.partial` objects, methods and callable instances can be registered.
+- Limits in `Annotated`, from anyface's own `Limits`, annotated-types or Pydantic's `Field`. They are checked in every interface, shown in the help text, set on the web form's inputs and written into the JSON Schema (#16).
+- `register_type()` teaches anyface a type of your own. Pydantic types such as `HttpUrl` and `SecretStr` work without registering (#73).
+- `Input` gives a parameter a label, a placeholder, a large text box or a password box. A secret is never written back into a page or a suggested command.
+- The decorator takes `name`, `description`, `timeout`, `interfaces`, `read_only`, `destructive` and `idempotent` for a single function.
+- `--timeout SECONDS` and `--max-runs N` for every server, and `--max-upload-mb MB` for the web form and REST API. Thanks to @Hadikashif456 for the upload limit (#70, #97, #118).
+- The REST API takes files for `Path` and `bytes` parameters as `multipart/form-data`, with a file picker in `/docs`, and sends a returned file as it is when the request accepts `application/octet-stream` (#34).
+- Return type hints describe the result: a response schema in the OpenAPI document, and an output schema with structured content in MCP (#69).
+- MCP sends returned images as images, and passes on hints about a tool's effect.
+- The page of a running function updates in place and lists a generator's items as they arrive. It still works without JavaScript (#95).
+- A **Log out** button in the web form, and a `Secure` login cookie over HTTPS.
+- `--allow-host NAME` limits a public server to the names you list.
+- Help text from Sphinx-style docstrings.
+- Pages on how anyface works, troubleshooting and upgrading, and an invoice example.
+- Every example is run by the test suite, so none of them can break unnoticed. Thanks to @Hadikashif456 (#99, #119).
+
+### Changed
+- With two required lists, only the first stays positional and the second becomes a required option, such as `--scores 1 2` (#98).
+- `1.9` is refused for an `int` instead of being cut to `1`, and `true` is refused for a number.
+- A field that the function doesn't have is refused by the REST API and MCP instead of being ignored.
+- On an address other than localhost, the REST API takes uploads for `Path` parameters and no longer paths on the server, unless you pass `--allow-server-paths`. `--mcp --http` follows the same rule, and hides the details of a function's error there.
+- A REST request whose body isn't JSON gets status 415 instead of 422.
+- An MCP tool that returns a list sends it as one JSON text. It used to send every item as a text of its own.
+- A web form run's uploads and results are deleted with the run. The last 100 runs are kept.
+- NumPy arrays, pandas and Polars data frames are written as JSON in every interface, and `NaN` as `null`.
+- `import anyface` takes about a third of the time, and a 50 MB upload needs under 1 MB of memory instead of more than 500 MB. The numbers and how to measure them are in `benchmarks/`.
+- The minimum versions are MCP SDK 1.22 and Uvicorn 0.31.1. Older ones don't install or work with current releases of their own dependencies.
+
+### Fixed
+- A percent sign in help text or a default no longer stops the command line from starting.
+- Parameters named `_private`, `schema`, `copy`, `model_config` or like any other Pydantic attribute work in the REST API and MCP.
+- An error in a function reaches the MCP client with its message on SDK 2, and text printed by a function no longer breaks the connection on SDK 1.
+- `async def` functions can be called while an event loop is already running, as in a notebook.
+- `sys.exit()` inside a function ends that run with an error instead of disturbing the server.
+- A result that contains itself gives a clear error.
+- The web form answers malformed requests, such as a negative length or a broken `Host` header, instead of leaving the connection open.
+- An upload over the limit, or a form sent by another website, gets its error page. The connection used to be closed first, so the browser showed a network error.
+- Text with characters that aren't valid Unicode, as in some Linux file names, no longer makes the servers answer with status 500.
+- `--help` shows readable names for the options of a model, and no longer prints an empty default.
+
+### Security
+- `--mcp --http` refuses a `POST` sent by another website, like the web form and the REST API.
+- Uploads are written to disk as they arrive and never held in memory, and their names are reduced to one safe part on every platform.
+- At most 64 functions run at once unless `--max-runs` says otherwise.
+
 ## [0.5.0] - 2026-12-28
 
 ### Added
