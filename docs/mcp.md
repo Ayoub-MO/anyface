@@ -9,7 +9,26 @@ python app.py --mcp
 
 - A `Progress` parameter sends progress notifications.
 - A generator sends each item as a progress notification, and the full list as the result.
-- An exception becomes a tool error with its message.
+- A return type hint becomes the tool's output schema, and the result is sent as structured content (`{"result": ...}`) next to its text. A result that doesn't match the hint is a tool error.
+- Returned image `bytes` are sent as images the assistant can look at.
+- An exception or a wrong argument becomes a tool error with its message, so the assistant can correct itself.
+- Text that a function prints goes to stderr and can't disturb the connection.
+
+## Telling the assistant what a tool does
+
+Hints about a tool's effect help a client decide when to ask you first. anyface only passes on what you state:
+
+```python
+@anyface(read_only=True)
+def find_order(number: int) -> dict: ...
+
+@anyface(destructive=True, idempotent=True)
+def cancel_order(number: int) -> str: ...
+```
+
+They are hints and not a protection: a client may ignore them. To keep a function away from assistants, leave MCP out of its interfaces, as in `@anyface(interfaces=["cli", "web"])`.
+
+`--timeout` and `--max-runs` limit how long a call may take and how many may run at once.
 
 ## Connecting a client
 
