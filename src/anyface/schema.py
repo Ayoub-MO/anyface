@@ -46,6 +46,14 @@ def json_schema(param: Param, output: bool = False) -> dict[str, Any]:
 
 
 def type_schema(param: Param, output: bool) -> dict[str, Any]:
+    schema = precise_schema(param, output)
+    may_be_named = output and param.container is tuple and schema.get("type") == "array"
+    return {"anyOf": [schema, {"type": "object"}]} if may_be_named else schema
+
+
+def precise_schema(param: Param, output: bool) -> dict[str, Any]:
+    if param.loose:
+        return {}
     if param.kind == "model":
         return {"title": param.base_type.__name__, **fields_schema(param.fields, output)}
     if param.kind == "choice":

@@ -104,6 +104,7 @@ class Param:
     attribute: str = ""
     variadic: bool = False
     input: Input = PLAIN
+    loose: bool = False
 
     @property
     def required(self) -> bool:
@@ -162,6 +163,13 @@ class Param:
         has_path_keys = self.key is not None and self.key.kind == "path" and bool(given)
         return has_path_keys or any(self.item.names_a_path(item) for item in items)
 
+    def got_untyped_text(self, value: Any) -> bool:
+        if self.loose:
+            return isinstance(value, str)
+        if self.item is None or not self.item.loose or not isinstance(value, (dict, *CONTAINERS)):
+            return False
+        return any(isinstance(item, str) for item in (value.values() if isinstance(value, dict) else value))
+
     def value_in(self, owner: Any) -> Any:
         if isinstance(owner, dict):
             return owner.get(self.name)
@@ -182,6 +190,8 @@ class Param:
 
     def read(self, value: Any, path: tuple[PathPart, ...] | None = None, source: str = JSON) -> Any:
         path = (self.name,) if path is None else path
+        if self.loose and source == JSON:
+            return value
         if value is None and self.kind != "any":
             if self.optional:
                 return None
@@ -424,6 +434,7 @@ class Field:
 
 def build_param(name: str, annotation: Any, default: Any = EMPTY, help: str = "", scope: Scope = INPUT) -> Param:
     annotation, metadata = unwrap(annotation)
+    loose = annotation is EMPTY and (default is EMPTY or default is None)
     if annotation is EMPTY:
         annotation, _ = unwrap(infer_type(default))
 
@@ -441,6 +452,7 @@ def build_param(name: str, annotation: Any, default: Any = EMPTY, help: str = ""
         limits=read_limits(metadata),
         input=read_input(metadata),
         check=None if scope.output else pydantic_check(annotation, metadata),
+        loose=loose,
     )
 
 
@@ -484,13 +496,14 @@ def classify(name: str, annotation: Any, default: Any, scope: Scope) -> Param:
 
 
 def classify_dict(name: str, annotation: Any, scope: Scope) -> Param:
-    key_type, value_type = typing.get_args(annotation) or (str, Any if scope.output else str)
+    key_type, value_type = typing.get_args(annotation) or (str, Any if scope.output else EMPTY)
     key = build_param(name, key_type, scope=scope)
     if key.kind not in KEY_KINDS:
         raise UnsupportedTypeError(
             f"Parameter '{name}': {type_name(key_type)} can't be a mapping's key here. Use str, int or an Enum."
         )
-    return Param(name, "dict", value_type, item=build_param(name, value_type, scope=scope), key=key, container=dict)
+    item = build_param(name, value_type, scope=scope)
+    return Param(name, "dict", item.base_type, item=item, key=key, container=dict)
 
 
 def classify_list(name: str, annotation: Any, container: type, scope: Scope) -> Param:
@@ -498,7 +511,7 @@ def classify_list(name: str, annotation: Any, container: type, scope: Scope) -> 
     if container is tuple and args and not (len(args) == 2 and args[1] is Ellipsis):
         fields = tuple(build_param(str(index), arg, scope=scope) for index, arg in enumerate(args, start=1))
         return Param(name, "tuple", annotation, fields=fields, container=tuple)
-    item = build_param(name, args[0] if args else Any if scope.output else str, scope=scope)
+    item = build_param(name, args[0] if args else Any if scope.output else EMPTY, scope=scope)
     return Param(name, "list", item.base_type, item=item, choices=item.choices, container=container)
 
 
