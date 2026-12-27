@@ -6,7 +6,7 @@ from collections.abc import Iterator, Sequence
 from typing import Any
 
 from anyface.output import to_jsonable
-from anyface.security import is_local, is_trusted_host, tokens_match, trusted_hosts, warn_if_public
+from anyface.security import is_local, is_same_origin, is_trusted_host, tokens_match, trusted_hosts, warn_if_public
 from anyface.server import RunningServer, bind_socket, start_uvicorn
 from anyface.spec import ConversionError, FunctionSpec
 
@@ -40,11 +40,19 @@ def create_api(
             allow_headers=["Authorization", "Content-Type"],
         )
     allowed_hosts = trusted_hosts(bind_host)
+    allowed_origins = set(cors_origins or ())
 
     @api.middleware("http")
-    async def reject_foreign_hosts(request: Request, call_next: Any) -> Any:
-        if not is_trusted_host(request.headers.get("host"), allowed_hosts):
+    async def reject_foreign_requests(request: Request, call_next: Any) -> Any:
+        headers = request.headers
+        if not is_trusted_host(headers.get("host"), allowed_hosts):
             return JSONResponse({"detail": "This server only answers requests addressed to localhost."}, 400)
+        origin = headers.get("origin")
+        named = "*" in allowed_origins or origin in allowed_origins
+        same_origin = is_same_origin(origin, headers.get("host"), headers.get("sec-fetch-site"))
+        if request.method == "POST" and not named and not same_origin:
+            detail = "Another website sent this request. Allow it by name with --cors-origin."
+            return JSONResponse({"detail": detail}, 403)
         return await call_next(request)
 
     @api.get("/", include_in_schema=False)
