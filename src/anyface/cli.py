@@ -193,6 +193,8 @@ def add_arguments(parser: argparse.ArgumentParser, spec: FunctionSpec) -> None:
             add_model_options(group, param, param.name, param.name, param.required)
         elif param.name in positional:
             options = value_options(param)
+            if "choice" not in (param.kind, param.item_kind):
+                options["metavar"] = param.name
             if param.kind == "list":
                 options["nargs"] = "*" if param.variadic else "+"
             parser.add_argument(param.name, default=param.default if param.variadic else None, **options)
@@ -225,7 +227,7 @@ def add_option(parser: Any, flag: str, param: Param, dest: str, required: bool, 
 
 
 def value_options(param: Param) -> dict[str, Any]:
-    options: dict[str, Any] = {"help": describe(param)}
+    options: dict[str, Any] = {"help": describe(param), "metavar": param.name.upper()}
     shown = param.item if param.kind == "list" and param.item is not None else param
     if shown.kind == "choice":
         options["metavar"] = "{" + ",".join(shown.choice_labels) + "}"
@@ -261,15 +263,24 @@ def describe(param: Param) -> str | None:
     shown = param.item if param.kind == "list" and param.item is not None else param
     if shown.kind in TEXT_FORMATS:
         parts.append(f"(format: {TEXT_FORMATS[shown.kind]})")
+    elif METAVARS.get(shown.kind) == "JSON" and not has_plain_items(shown):
+        parts.append("(format: JSON)")
     limits = ", ".join(
         limit.summary() for limit in (param.limits, shown.limits if shown is not param else None) if limit
     )
     if limits:
         parts.append(f"({limits})")
     has_default = not param.required and param.default is not None and not param.is_secret
-    if has_default and param.kind != "bool" and not param.variadic:
-        parts.append(f"(default: {default_text(param)})")
+    default = default_text(param) if has_default and param.kind != "bool" and not param.variadic else ""
+    if default:
+        parts.append(f"(default: {default})")
     return escape_help(" ".join(parts)) or None
+
+
+def has_plain_items(param: Param) -> bool:
+    if param.kind == "dict":
+        return param.item is not None and not param.item.is_structured
+    return param.kind == "tuple" and not any(field.is_structured for field in param.fields)
 
 
 def default_text(param: Param) -> str:
