@@ -30,7 +30,9 @@ Most programs work unchanged: `@anyface`, `anyface.run()`, `App`, `serve()`, `Pr
 
 ## MCP
 
-**Results are structured.** A tool with a return type hint publishes an output schema and returns `{"result": ...}` as structured content, next to the same text as before.
+**Results are structured.** A tool with a return type hint publishes an output schema and returns `{"result": ...}` as structured content, next to the text.
+
+**A list is one text.** A tool that returns a list, a tuple or a generator's items sends them as one JSON text. 0.5 sent every item as a text of its own.
 
 **A result has to match its hint.** A function hinted `-> int` that returns text is now a tool error. Fix the hint, or remove it.
 
