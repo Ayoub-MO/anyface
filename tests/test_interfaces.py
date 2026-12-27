@@ -280,6 +280,36 @@ def test_rest_api_refuses_posts_from_other_websites():
     assert calls == ["ok"] * 3
 
 
+def test_max_upload_mb_limits_the_web_form_and_names_the_limit():
+    from fastapi.testclient import TestClient
+
+    from anyface.app import parse_server_options
+    from anyface.combined import create_combined_app
+    from anyface.rest import create_api
+
+    assert parse_server_options(["--web"], "app").max_upload_mb == 200
+    assert parse_server_options(["--web", "--api", "--max-upload-mb", "1"], "app").max_upload_mb == 1
+    for argv in (
+        ["--web", "--max-upload-mb", "0"],
+        ["--web", "--max-upload-mb", "-5"],
+        ["--mcp", "--max-upload-mb", "1"],
+        ["--mcp", "--http", "--max-upload-mb", "1"],
+    ):
+        with pytest.raises(SystemExit):
+            parse_server_options(argv, "app")
+
+    specs = list(make_app().specs.values())
+    limit = 1024 * 1024
+    with closing(WebApp(specs, "Tools", max_body=limit)) as web:
+        api = create_api(specs, "Tools", max_body=limit)
+        client = TestClient(create_combined_app(web, api), base_url="http://localhost")
+        too_large = client.post("/run/shout", data={"text": "x" * (limit + 1)})
+        assert too_large.status_code == 413
+        assert "limited to 1 MB" in too_large.text
+        assert "HI" in client.post("/run/shout", data={"text": "hi"}).text
+        assert client.post("/api/shout", json={"text": "x" * (limit + 1)}).status_code == 413
+
+
 def test_web_form_accepts_file_uploads():
     web = WebApp(list(make_app().specs.values()), "Tools")
     boundary = "XyZ"

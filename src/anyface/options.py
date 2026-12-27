@@ -74,7 +74,6 @@ def server_parser(prog: str) -> argparse.ArgumentParser:
     parser.add_argument(
         "--max-upload-mb",
         type=positive_number,
-        default=DEFAULT_MAX_UPLOAD_MB,
         metavar="MB",
         help=f"refuse requests larger than MB megabytes (default: {DEFAULT_MAX_UPLOAD_MB})",
     )
@@ -133,6 +132,10 @@ def parse_server_options(argv: Sequence[str], prog: str) -> argparse.Namespace:
         parser.error("--allow-host and --allow-server-paths work with --web, --api and --mcp --http, not over stdio.")
     if options.root_path and options.mcp:
         parser.error("--root-path works with --web and --api; an MCP server has no links.")
+    if options.max_upload_mb is None:
+        options.max_upload_mb = DEFAULT_MAX_UPLOAD_MB
+    elif options.mcp:
+        parser.error("--max-upload-mb works with --web and --api, not with --mcp.")
     if not 0 <= options.port <= 65535:
         parser.error(f"--port must be between 0 and 65535, not {options.port}.")
     try:
