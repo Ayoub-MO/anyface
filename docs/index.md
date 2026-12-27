@@ -60,6 +60,7 @@ The `anyface` command serves functions from an existing file or module:
 
 ```bash
 anyface tools.py --web                     # every public function in tools.py
+anyface tools.py --web --title "Images"    # with a title of your own
 anyface tools.py:resize photo.jpg          # one function, on the command line
 anyface tools.py:resize,crop --api         # several functions
 anyface mypackage.images:resize --mcp      # a function from an installed module

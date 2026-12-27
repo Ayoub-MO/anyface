@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+- `anyface tools.py --web --title "Image tools"` sets the title of the web form, API docs or MCP server, which otherwise is the file's name. It is kept when `--reload` restarts the server. Thanks to @Divyanshgupta2580 (#60, #61).
+- The README shows how to run anyface with `uvx` or `pipx`, without installing it, and how to start an MCP server that way. Thanks to @Hadikashif456 (#113).
+
 ## [0.4.0] - 2026-12-20
 
 ### Fixed
@@ -12,7 +16,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - On Windows, `--web` and `serve(web=True)` now report a port that is already in use. Python's HTTP server turns on `SO_REUSEADDR`, which on Windows lets a second server take a port that is already taken.
 
 ### Added
-- `--title TITLE` sets the application title in no-code mode (`--web`, `--api`, or `--mcp`) instead of defaulting to the module name, and is preserved across `--reload` restarts (#60).
 - `--cors-origin ORIGIN` (repeatable) lets browser apps on the named origins call the REST API, with `Authorization` and `Content-Type` allowed. No CORS headers are sent without it, and a wildcard `*` is refused together with `--token-env` (#42).
 - `list[Literal[...]]`, `list[Enum]`, `list[date]` and `list[datetime]` parameters work in the CLI, web form, REST API and MCP tools. A list of choices is a set of checkboxes in the web form, and its JSON schema is an array with an `enum` on its items (#44).
 - Generator functions (`def ... yield` and `async def ... yield`) stream their output: one line per item on the CLI, newline-delimited JSON from the REST API, and a progress notification per item plus the full list as the result in MCP. The web form shows every item once the function finishes, and an exception halfway through ends the stream with a clear error in each interface (#71).
