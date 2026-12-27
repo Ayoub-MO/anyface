@@ -6,9 +6,11 @@ import hashlib
 import hmac
 import mimetypes
 import secrets
+import socket
 import sys
 import tempfile
 import threading
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from html import escape
@@ -56,8 +58,9 @@ REFRESH_SECONDS = 1
 MAX_JOBS = 100
 MAX_LIVE_ITEMS = 50
 MAX_LOGIN_BYTES = 64 * 1024
-MAX_DRAINED_BYTES = 1024 * 1024
-DRAIN_SECONDS = 1
+UNREAD_STATUSES = (411, 413)
+DISCARD_SECONDS = 20
+SILENCE_SECONDS = 2
 CHUNK_BYTES = 64 * 1024
 SOCKET_TIMEOUT_SECONDS = 60
 SESSION_COOKIE = "anyface_session"
@@ -308,12 +311,15 @@ class WebApp:
 
     def render_result(self, job: Job) -> str:
         run = job.run
-        if run.state != "done":
-            partial = self.result_box(job, run.items) if run.items else ""
-            return partial + error_box(run.error or "")
+        if run.state == "done":
+            return self.shown_result(job, run.result, self.commands_html(job.spec, job.values))
+        partial = self.shown_result(job, list(run.items)) if run.items else ""
+        return partial + error_box(run.error or "")
+
+    def shown_result(self, job: Job, result: Any, commands_html: str = "") -> str:
         try:
-            return self.result_box(job, run.result, self.commands_html(job.spec, job.values))
-        except ValueError as error:
+            return self.result_box(job, result, commands_html)
+        except Exception as error:
             return error_box(f"The result can't be shown: {error}.")
 
     def result_box(self, job: Job, result: Any, commands_html: str = "") -> str:
@@ -429,7 +435,7 @@ def live_line(item: Any) -> str:
 
 def page(title: str, body: str, status: int = 200, head: str = "", footer: str = "") -> Response:
     html = PAGE.safe_substitute(title=escape(title), body=body, head=head, footer=footer)
-    return Response(status, html.encode("utf-8"))
+    return Response(status, html.encode("utf-8", "replace"))
 
 
 def message_page(status: int, title: str, message: str) -> Response:
@@ -495,16 +501,19 @@ def make_handler(app: WebApp) -> type[BaseHTTPRequestHandler]:
 
         def do_POST(self) -> None:
             refused = app.guard("POST", self.path, self.header_map())
-            if refused is not None:
-                self.drain()
-            self.reply(refused or self.read_and_submit())
+            response = refused or self.read_and_submit()
+            self.reply(response)
+            if refused is not None or response.status in UNREAD_STATUSES:
+                self.discard_rest()
 
-        def drain(self) -> None:
-            length = body_length(self.headers.get("Content-Length"))
-            if length and length <= MAX_DRAINED_BYTES:
-                self.connection.settimeout(DRAIN_SECONDS)
-                with contextlib.suppress(TimeoutError):
-                    self.rfile.read(length)
+        def discard_rest(self) -> None:
+            self.close_connection = True
+            deadline = time.monotonic() + DISCARD_SECONDS
+            with contextlib.suppress(OSError):
+                self.connection.shutdown(socket.SHUT_WR)
+                self.connection.settimeout(SILENCE_SECONDS)
+                while time.monotonic() < deadline and self.connection.recv(CHUNK_BYTES):
+                    pass
 
         def header_map(self) -> Mapping[str, str]:
             return self.headers  # type: ignore[return-value]
@@ -514,7 +523,6 @@ def make_handler(app: WebApp) -> type[BaseHTTPRequestHandler]:
             if remaining is None or self.headers.get("Transfer-Encoding"):
                 return message_page(411, "Length required", "The request needs a valid Content-Length.")
             if remaining > app.body_limit(self.path):
-                self.drain()
                 return app.too_large(self.path)
             form = app.open_form(self.headers.get("Content-Type", ""))
             while remaining > 0:

@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Annotated, Any
 
-from anyface.errors import ConversionError
+from anyface.errors import ConversionError, well_formed
 from anyface.execution import Run, Runner, TooManyRuns, public_error
 from anyface.network import check_port_free, display_host
 from anyface.options import ServerOptions
@@ -78,7 +78,7 @@ def server_class() -> Any:
 
 def tool_error(message: str) -> Exception:
     exceptions = importlib.import_module(f"{server_module().__name__}.exceptions")
-    error: Exception = exceptions.ToolError(message)
+    error: Exception = exceptions.ToolError(well_formed(message))
     return error
 
 
@@ -137,7 +137,7 @@ async def run_to_end(run: Run, runner: Runner, context: Any) -> None:
 
         async def send(done: float, total: float | None, message: str) -> None:
             with contextlib.suppress(Exception):
-                await context.report_progress(done, total, message or None)
+                await context.report_progress(done, total, well_formed(message) or None)
 
         def report(done: float, total: float | None, message: str) -> None:
             asyncio.run_coroutine_threadsafe(send(done, total, message), loop)
@@ -198,7 +198,7 @@ def result_text(result: Any) -> str:
     if result is None:
         return "Done."
     plain = to_jsonable(result)
-    return to_json(plain) if isinstance(plain, (dict, list)) else str(to_text(result))
+    return to_json(plain) if isinstance(plain, (dict, list)) else well_formed(str(to_text(result)))
 
 
 def shorten(text: str, length: int = 80) -> str:
