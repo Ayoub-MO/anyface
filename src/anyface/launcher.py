@@ -66,7 +66,11 @@ def run_target(argv: list[str]) -> Any:
             func = getattr(module, name, None)
             if not callable(func):
                 raise SystemExit(f"anyface: '{source}' has no function named '{name}'.")
-            app(func)
+            try:
+                app(func)
+            except (UnsupportedTypeError, ValueError) as error:
+                reason = str(error).removeprefix(f"{name}()").lstrip(": ")
+                raise SystemExit(f"anyface: can't use {name}(): {reason}") from None
     else:
         for func in public_functions(module):
             try:
@@ -79,7 +83,8 @@ def run_target(argv: list[str]) -> Any:
     restart = [sys.executable, "-m", "anyface", target]
     if title is not None:
         restart.extend(["--title", title])
-    script = Path(module.__file__) if module.__file__ else None
+    module_file = getattr(module, "__file__", None)
+    script = Path(module_file) if module_file else None
     return app.run(rest, prog=f"anyface {target}", command=["anyface", target], restart=restart, script=script)
 
 
