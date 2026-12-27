@@ -9,6 +9,7 @@ import traceback
 from collections.abc import Callable, Coroutine, Iterator
 from typing import TYPE_CHECKING, Any
 
+from anyface.errors import well_formed
 from anyface.progress import Progress, Reporter, RunCancelled
 
 if TYPE_CHECKING:
@@ -283,7 +284,10 @@ class Runner:
 def error_message(error: BaseException) -> str:
     if isinstance(error, SystemExit):
         return f"The function called sys.exit({'' if error.code is None else repr(error.code)})."
-    text = str(error)
+    try:
+        text = well_formed(str(error))
+    except Exception:
+        text = ""
     return f"{type(error).__name__}: {text}" if text else type(error).__name__
 
 

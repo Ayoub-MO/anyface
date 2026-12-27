@@ -311,12 +311,15 @@ class WebApp:
 
     def render_result(self, job: Job) -> str:
         run = job.run
-        if run.state != "done":
-            partial = self.result_box(job, run.items) if run.items else ""
-            return partial + error_box(run.error or "")
+        if run.state == "done":
+            return self.shown_result(job, run.result, self.commands_html(job.spec, job.values))
+        partial = self.shown_result(job, list(run.items)) if run.items else ""
+        return partial + error_box(run.error or "")
+
+    def shown_result(self, job: Job, result: Any, commands_html: str = "") -> str:
         try:
-            return self.result_box(job, run.result, self.commands_html(job.spec, job.values))
-        except ValueError as error:
+            return self.result_box(job, result, commands_html)
+        except Exception as error:
             return error_box(f"The result can't be shown: {error}.")
 
     def result_box(self, job: Job, result: Any, commands_html: str = "") -> str:
@@ -432,7 +435,7 @@ def live_line(item: Any) -> str:
 
 def page(title: str, body: str, status: int = 200, head: str = "", footer: str = "") -> Response:
     html = PAGE.safe_substitute(title=escape(title), body=body, head=head, footer=footer)
-    return Response(status, html.encode("utf-8"))
+    return Response(status, html.encode("utf-8", "replace"))
 
 
 def message_page(status: int, title: str, message: str) -> Response:
