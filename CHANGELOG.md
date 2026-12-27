@@ -9,6 +9,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `anyface tools.py --web --title "Image tools"` sets the title of the web form, API docs or MCP server, which otherwise is the file's name. It is kept when `--reload` restarts the server. Thanks to @Divyanshgupta2580 (#60, #61).
 - The README shows how to run anyface with `uvx` or `pipx`, without installing it, and how to start an MCP server that way. Thanks to @Hadikashif456 (#113).
 
+### Security
+- The REST API refuses a `POST` sent by another website before the function runs. FastAPI before 0.132 reads a body without a content type as JSON, so with those versions a website could run a function on a visitor's own machine. Origins named with `--cors-origin` still work, and programs such as `curl` aren't affected.
+
 ## [0.4.0] - 2026-12-20
 
 ### Fixed
