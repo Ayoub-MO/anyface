@@ -52,3 +52,13 @@ claude mcp add image-tools -- anyface /path/to/tools.py --mcp
 
 !!! note
     `--mcp` runs on its own. `--token-env`, `--open`, `--reload` and `--root-path` don't apply to it, because a stdio server is private to the client that started it.
+
+## Sharing one server over HTTP
+
+Add `--http` to serve MCP over Streamable HTTP, so several clients can use one running server:
+
+```bash
+anyface /path/to/tools.py --mcp --http --port 8000 --token-env
+```
+
+Point the client at `http://127.0.0.1:8000/mcp`, and send the token from `ANYFACE_TOKEN` in the header `Authorization: Bearer <token>`. Leave `--token-env` out to run on your own machine without a token. The server listens on `127.0.0.1` unless you pass `--host`, and answers only requests addressed to localhost, as described in [Security](security.md).

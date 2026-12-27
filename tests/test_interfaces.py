@@ -255,6 +255,31 @@ def test_rest_cors_allows_only_the_named_origins():
         create_api(specs, "Tools", token="x" * 16, cors_origins=["*"])
 
 
+def test_rest_api_refuses_posts_from_other_websites():
+    from fastapi.testclient import TestClient
+
+    from anyface.rest import create_api
+
+    app = App()
+    calls = []
+
+    @app
+    def remember(text: str) -> str:
+        calls.append(text)
+        return text
+
+    specs = list(app.specs.values())
+    client = TestClient(create_api(specs, "Tools", cors_origins=["http://localhost:5173"]), base_url="http://localhost")
+    foreign = {"Origin": "https://evil.example"}
+    assert client.post("/remember", content=b'{"text": "a"}', headers=foreign).status_code == 403
+    assert client.post("/remember", json={"text": "b"}, headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+    assert calls == []
+
+    for headers in ({}, {"Origin": "http://localhost"}, {"Origin": "http://localhost:5173"}):
+        assert client.post("/remember", json={"text": "ok"}, headers=headers).json() == {"result": "ok"}
+    assert calls == ["ok"] * 3
+
+
 def test_web_form_accepts_file_uploads():
     web = WebApp(list(make_app().specs.values()), "Tools")
     boundary = "XyZ"
