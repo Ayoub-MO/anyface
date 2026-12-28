@@ -14,7 +14,7 @@ Every parameter becomes a field, labelled with its name and help text:
 - `Path` becomes a file upload, and `list[Path]` a multi-file upload.
 - `Literal` and `Enum` become a dropdown, and a list of them becomes one checkbox per choice.
 - `date`, `time` and `datetime` become date and time pickers.
-- Lists take one item per line, and `dict[str, X]` one `key=value` per line. Lists of models take JSON.
+- Lists take one item per line, and `dict[str, X]` one `key=value` per line. Text in a list keeps the spaces around it, empty lines are left out, and spaces around a key or a value are ignored. Lists of models take JSON.
 - A dataclass or Pydantic model groups its fields under the parameter's name, and a model inside it gets its own group.
 - [Limits](types.md#limits) are set on the inputs, so the browser helps before anything is sent, and checked again on the server.
 - [`Input`](types.md#how-an-input-looks) changes a field's label and placeholder, or makes it a large text box or a password box.

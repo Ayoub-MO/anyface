@@ -92,7 +92,7 @@ def gather(param: Param, name: str, fields: Fields, files: Files) -> Raw | None:
         return Raw(given, touched) if touched or param.required else None
     if param.kind == "bool" and not param.optional:
         checked = name in fields
-        return Raw(checked, checked != param.default)
+        return Raw(checked, checked != (param.default is True))
     if param.takes_files:
         return gather_files(param, files.get(name, []))
     if is_checklist(param):
@@ -100,8 +100,9 @@ def gather(param: Param, name: str, fields: Fields, files: Files) -> Raw | None:
 
     text = first(fields, name)
     if param.kind in ("list", "dict") and not takes_json(param):
-        lines = [line.strip() for line in text.splitlines() if line.strip()]
-        return Raw(lines) if lines else None
+        keeps_spaces = param.kind == "list" and param.item_kind == "str"
+        lines = [line if keeps_spaces else line.strip() for line in text.splitlines()]
+        return Raw([line for line in lines if line]) if text.strip() else None
     if param.kind == "str":
         cleared = name in fields and not param.required and bool(param.default) and not param.optional
         return Raw(text) if text.strip() or cleared else None
