@@ -3,10 +3,10 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterator, Sequence
-from typing import Any
+from typing import Any, NoReturn
 from urllib.parse import quote
 
-from anyface.cli import item_text, positional_names
+from anyface.cli import Parser, add_all, item_text, positional_names, read_values
 from anyface.errors import ConversionError
 from anyface.output import to_json, to_jsonable
 from anyface.params import Param
@@ -48,8 +48,28 @@ def cli_command(
 
     if positionals and (ends_with_list or any(word.startswith("-") for word in positionals)):
         positionals.insert(0, "--")
+    if not repeats(spec, values, [*options, *positionals]):
+        return None
     command = [*prefix, spec.cli_name] if subcommand else list(prefix)
     return shell_line([*command, *options, *positionals], powershell)
+
+
+class CheckingParser(Parser):
+    def error(self, message: str) -> NoReturn:
+        raise ValueError(message)
+
+
+def repeats(spec: FunctionSpec, values: dict[str, Any], words: list[str]) -> bool:
+    parser = CheckingParser(prog="", add_help=False)
+    try:
+        add_all(parser, spec)
+        reread, errors = read_values(spec, parser.parse_args(words))
+    except ValueError:
+        return False
+    if errors:
+        return False
+    pairs = [(reread.get(param.name, param.default), values.get(param.name, param.default)) for param in spec.params]
+    return all(same_value(first, second) or to_json(first) == to_json(second) for first, second in pairs)
 
 
 def value_words(param: Param, value: Any) -> list[str] | None:
