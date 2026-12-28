@@ -2,14 +2,17 @@ import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-import httpx
 import pytest
 
 from anyface import App
 from anyface.app import parse_server_options
-from anyface.mcp_server import create_mcp_http
 from anyface.options import ServerOptions
 from anyface.server import bind_socket, start_uvicorn
+
+httpx = pytest.importorskip("httpx")
+pytest.importorskip("mcp")
+
+from anyface.mcp_server import create_mcp_http  # noqa: E402
 
 
 @asynccontextmanager
