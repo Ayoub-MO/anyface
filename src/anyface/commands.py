@@ -2,21 +2,23 @@ from __future__ import annotations
 
 import json
 import re
-import shlex
 from collections.abc import Iterator, Sequence
-from typing import Any
+from typing import Any, NoReturn
 from urllib.parse import quote
 
-from anyface.cli import item_text, positional_names
+from anyface.cli import Parser, add_all, item_text, positional_names, read_values
 from anyface.errors import ConversionError
 from anyface.output import to_json, to_jsonable
 from anyface.params import Param
+from anyface.shell import shell_line
 from anyface.spec import FunctionSpec, option_name
 
 NEGATIVE_NUMBER = re.compile(r"^-\d+$|^-\d*\.\d+$")
 
 
-def cli_command(prefix: Sequence[str], spec: FunctionSpec, values: dict[str, Any], subcommand: bool) -> str | None:
+def cli_command(
+    prefix: Sequence[str], spec: FunctionSpec, values: dict[str, Any], subcommand: bool, powershell: bool = False
+) -> str | None:
     options: list[str] = []
     positionals: list[str] = []
     ends_with_list = False
@@ -46,8 +48,28 @@ def cli_command(prefix: Sequence[str], spec: FunctionSpec, values: dict[str, Any
 
     if positionals and (ends_with_list or any(word.startswith("-") for word in positionals)):
         positionals.insert(0, "--")
+    if not repeats(spec, values, [*options, *positionals]):
+        return None
     command = [*prefix, spec.cli_name] if subcommand else list(prefix)
-    return shlex.join([*command, *options, *positionals])
+    return shell_line([*command, *options, *positionals], powershell)
+
+
+class CheckingParser(Parser):
+    def error(self, message: str) -> NoReturn:
+        raise ValueError(message)
+
+
+def repeats(spec: FunctionSpec, values: dict[str, Any], words: list[str]) -> bool:
+    parser = CheckingParser(prog="", add_help=False)
+    try:
+        add_all(parser, spec)
+        reread, errors = read_values(spec, parser.parse_args(words))
+    except ValueError:
+        return False
+    if errors:
+        return False
+    pairs = [(reread.get(param.name, param.default), values.get(param.name, param.default)) for param in spec.params]
+    return all(same_value(first, second) or to_json(first) == to_json(second) for first, second in pairs)
 
 
 def value_words(param: Param, value: Any) -> list[str] | None:
@@ -102,14 +124,22 @@ def model_inputs(param: Param, value: Any, owner: str) -> Iterator[tuple[Param, 
             yield from model_inputs(field, inner, f"{owner}_{field.name}")
 
 
-def curl_command(api_url: str, spec: FunctionSpec, values: dict[str, Any], token_env: str | None = None) -> str:
+def curl_command(
+    api_url: str,
+    spec: FunctionSpec,
+    values: dict[str, Any],
+    token_env: str | None = None,
+    powershell: bool = False,
+) -> str:
     body = json.dumps(to_jsonable({name: value for name, value in values.items()}))
-    command = shlex.join(
-        ["curl", "-X", "POST", f"{api_url}/{quote(spec.name)}", "-H", "Content-Type: application/json"]
-    )
+    if powershell:
+        body = body.replace("|", "\\u007c").replace("%", "\\u0025")
+    program = "curl.exe" if powershell else "curl"
+    words = [program, "-X", "POST", f"{api_url}/{quote(spec.name)}", "-H", "Content-Type: application/json"]
+    command = shell_line(words, powershell) or ""
     if token_env:
-        command += f' -H "Authorization: Bearer ${token_env}"'
-    return f"{command} -d {shlex.quote(body)}"
+        command += f' -H "Authorization: Bearer ${"env:" if powershell else ""}{token_env}"'
+    return f"{command} {shell_line(['-d', body], powershell)}"
 
 
 def looks_like_option(word: str) -> bool:

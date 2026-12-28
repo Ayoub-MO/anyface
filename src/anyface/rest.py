@@ -552,4 +552,5 @@ def run_server(app: Any, host: str, port: int, open_url: str | None = None, root
         from anyface.browser import open_when_started
 
         open_when_started(server, open_url)
-    server.run()
+    with contextlib.suppress(KeyboardInterrupt):
+        server.run()

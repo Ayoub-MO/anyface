@@ -43,6 +43,7 @@ from anyface.security import (
     warn_if_public,
 )
 from anyface.server import RunningServer, port_error
+from anyface.shell import uses_powershell
 from anyface.spec import FunctionSpec
 from anyface.uploads import Fields, Files, Folder, FormError, FormReader
 
@@ -337,14 +338,16 @@ class WebApp:
     def commands_html(self, spec: FunctionSpec, values: dict[str, Any]) -> str:
         if any(holds_file(param, values.get(param.name)) or param.has_secret for param in spec.params):
             return ""
+        powershell = uses_powershell()
+        shell = " (PowerShell)" if powershell else ""
         parts = []
         if self.command and "cli" in spec.interfaces:
-            line = cli_command(self.command, spec, values, subcommand=len(self.specs) > 1)
+            line = cli_command(self.command, spec, values, len(self.specs) > 1, powershell)
             if line:
-                parts.append(f"<p>Command line</p><pre>{escape(line)}</pre>")
+                parts.append(f"<p>Command line{shell}</p><pre>{escape(line)}</pre>")
         if self.api_url and "api" in spec.interfaces:
-            line = curl_command(self.api_url, spec, values, self.token_env)
-            parts.append(f"<p>REST API</p><pre>{escape(line)}</pre>")
+            line = curl_command(self.api_url, spec, values, self.token_env, powershell)
+            parts.append(f"<p>REST API{shell}</p><pre>{escape(line)}</pre>")
         if not parts:
             return ""
         return f'<div class="commands"><h3>Run it again</h3>{"".join(parts)}</div>'

@@ -100,7 +100,7 @@ register_type(
 )
 ```
 
-- `parse` turns text into the type, and raises `ValueError` or `TypeError` with a message for the user.
+- `parse` turns text into the type, and raises `ValueError` or `TypeError` with a message for the user. A failed `assert`, an `ArithmeticError` such as a division by zero, and a `LookupError` such as a missing key are reported as input errors too.
 - `format` turns a value back into text, for defaults and results.
 - `schema` is the JSON Schema shown in the REST API and MCP. The default is a string.
 - `html_input` picks the web form's control: `text`, `email`, `url`, `tel`, `color`, `password`, `search` or `textarea`.
