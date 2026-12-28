@@ -11,6 +11,7 @@ from anyface.errors import ConversionError
 from anyface.output import to_json, to_line, to_text
 from anyface.params import COMMAND_LINE, CONTAINERS, Param, has_values
 from anyface.progress import Progress, progress_text
+from anyface.shell import powershell_rewrites_output, uses_powershell
 from anyface.spec import FunctionSpec, option_name
 
 COMMAND_DEST = "anyface command"
@@ -125,7 +126,16 @@ def write_line(text: str) -> None:
 def write_bytes(data: bytes) -> None:
     if sys.stdout.isatty():
         print(f"{len(data)} bytes of binary data. Redirect the output to save it, as in: > result.bin")
+        if uses_powershell():
+            print("In Windows PowerShell, also put cmd /c --% in front of the command.")
         return
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        if powershell_rewrites_output():
+            print(
+                "anyface: Windows PowerShell changes binary output, so a file saved this way won't open. "
+                "Put cmd /c --% in front of the command.",
+                file=sys.stderr,
+            )
     write_raw(data)
 
 

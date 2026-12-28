@@ -688,7 +688,8 @@ def test_web_text_result_has_a_copy_button_and_the_page_script_is_the_only_one_a
         assert "script-src 'unsafe-inline'" not in csp
 
 
-def test_web_result_shows_matching_cli_and_curl_commands(capsys):
+def test_web_result_shows_matching_cli_and_curl_commands(capsys, monkeypatch):
+    monkeypatch.setattr("anyface.web.uses_powershell", lambda: False)
     import json
     import shlex
 
@@ -719,7 +720,8 @@ def test_web_result_shows_matching_cli_and_curl_commands(capsys):
         assert client.post("/api/shout", json=body).json() == {"result": "it's <b> it's <b>!"}
 
 
-def test_web_result_commands_follow_the_mode():
+def test_web_result_commands_follow_the_mode(monkeypatch):
+    monkeypatch.setattr("anyface.web.uses_powershell", lambda: False)
     specs = list(make_app().specs.values())
     form = b"text=-hi&exclaim=on"
 
