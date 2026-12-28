@@ -78,6 +78,8 @@ def guess_suffix(content: bytes) -> str:
     for signature, suffix in FILE_SIGNATURES:
         if content.startswith(signature):
             return suffix
+    if content[:4] == b"RIFF" and content[8:12] == b"WAVE":
+        return ".wav"
     if content[:4] == b"RIFF" and content[8:12] == b"WEBP":
         return ".webp"
     return ".bin"
