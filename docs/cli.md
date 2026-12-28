@@ -15,7 +15,7 @@ python app.py --help
 - A dataclass or Pydantic model parameter gets one option per field, such as `--size-width 800`, or `--thumb-size-width 800` for a model inside a model.
 - `*args` takes the remaining words, a `bytes` parameter takes the path of a file to read, and nested lists and lists of models take JSON.
 
-The result is printed to stdout: text as it is, everything else as JSON. Returned `bytes` are written as they are when the output is redirected (`python app.py > out.png`). Progress updates and errors go to stderr, so stdout holds only the result.
+The result is printed to stdout: text as it is, everything else as JSON. Returned `bytes` are written as they are when the output is redirected (`python app.py > out.png`). Windows PowerShell changes binary output on its way to the file, so put `cmd /c --%` in front there: `cmd /c --% python app.py > out.png`. Progress updates and errors go to stderr, so stdout holds only the result.
 
 ## Several functions in one file
 

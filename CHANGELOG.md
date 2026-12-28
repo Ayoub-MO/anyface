@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+- The commands under a web form result work when pasted into PowerShell on Windows, where quotes in JSON used to get lost. A line that PowerShell cannot express is left out.
+- Saving an image or a PDF with `>` in Windows PowerShell damaged the file without a word. anyface now warns, and shows the command that works: `cmd /c --% python app.py > out.png`.
+- A function that promises a number and returns `True` or `False` works over MCP, which sends it as `1` or `0`.
+- Ctrl+C stops `--api`, `--web --api` and `--mcp --http` without a traceback.
+
 ## [1.0.1] - 2026-12-28
 
 Running anyface on about 1,500 functions from public repositories turned up these problems.

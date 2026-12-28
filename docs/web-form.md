@@ -28,7 +28,7 @@ A rejected submit keeps what was typed, shows the error under the field, and mov
 - A returned `Path` or `bytes` can be downloaded, and images show inline. Each file in a returned list gets its own link.
 - A generator's items appear while it is still running. If it raised halfway through, the items produced before the error stay above it.
 
-Under each result, the form shows the same call as a command line, and as a `curl` request when the API is served too, so a run that worked in the browser can go straight into a script. With `--token-env`, the `curl` line reads the token from `$ANYFACE_TOKEN` and never shows it. Runs that uploaded a file skip both lines, because the file only exists on the server, and so do functions with a [secret input](types.md#how-an-input-looks).
+Under each result, the form shows the same call as a command line, and as a `curl` request when the API is served too, so a run that worked in the browser can go straight into a script. On Windows both lines are written for PowerShell, unless the server was started from Git Bash. With `--token-env`, the `curl` line reads the token from `$ANYFACE_TOKEN` and never shows it. Runs that uploaded a file skip both lines, because the file only exists on the server, and so do functions with a [secret input](types.md#how-an-input-looks).
 
 The server keeps the last 100 runs. Older ones are removed together with their uploads and downloads, and everything is deleted when the server stops.
 

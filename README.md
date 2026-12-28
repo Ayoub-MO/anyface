@@ -155,7 +155,7 @@ Use both flags, `--web --api`, to serve the form and the API from one process on
 
 The web form and the REST API refuse requests larger than 200 MB. Change that with `--max-upload-mb`, for example `python app.py --web --max-upload-mb 50` on a public server, or a larger number for video files on your own machine.
 
-Under each result, the web form shows the same call as a command line, and as a `curl` request when the API is served too, so a run that worked in the browser can go straight into a script. With `--token-env`, the `curl` line reads the token from `$ANYFACE_TOKEN` and never shows it. Runs that uploaded a file skip both lines, because the file only exists on the server.
+Under each result, the web form shows the same call as a command line, and as a `curl` request when the API is served too, so a run that worked in the browser can go straight into a script. On Windows both lines are written for PowerShell, unless the server was started from Git Bash. With `--token-env`, the `curl` line reads the token from `$ANYFACE_TOKEN` and never shows it. Runs that uploaded a file skip both lines, because the file only exists on the server.
 
 `--timeout SECONDS`, `--max-runs N` and `--max-upload-mb MB` limit how long a function may take, how many run at once and how large a request may be. The [command line page](https://tejo0507.github.io/anyface/cli/#server-options) lists every option.
 
@@ -381,7 +381,7 @@ Datetimes are passed on with or without a timezone, as given. The web picker has
 
 `async def` functions work in every interface. Parameters without a type hint take the type of their default value. Without a default, text from the command line and the web form stays text, and the REST API and MCP pass any JSON value on as it is.
 
-A function can return `bytes`, for an image or a PDF made in memory. The CLI writes them as they are when the output is redirected (`python app.py > out.png`), the web form offers them as a download, the REST API sends them as base64 or as a file, and MCP sends images as images.
+A function can return `bytes`, for an image or a PDF made in memory. The CLI writes them as they are when the output is redirected (`python app.py > out.png`), the web form offers them as a download, the REST API sends them as base64 or as a file, and MCP sends images as images. In Windows PowerShell, save it with `cmd /c --% python app.py > out.png`, because PowerShell changes binary output.
 
 ### Progress for slow functions
 
