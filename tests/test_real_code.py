@@ -66,6 +66,36 @@ def test_mcp_returns_a_named_tuple_from_a_function_that_promises_a_tuple(hint):
     assert mcp_answer(pair, {})[0] == ["volts", 2.5]
 
 
+@pytest.mark.parametrize(
+    ("hint", "result", "expected"),
+    [
+        (int, True, 1),
+        (float, False, 0),
+        (list[int], [True, 2], [1, 2]),
+        (dict[str, int], {"a": True}, {"a": 1}),
+        (int | None, True, 1),
+        (int | bool, True, True),
+        (bool, True, True),
+        (tuple[int, bool], (True, True), [1, True]),
+    ],
+)
+def test_mcp_accepts_true_and_false_where_a_number_is_promised(hint, result, expected):
+    def answer():
+        return result
+
+    answer.__annotations__["return"] = hint
+    given = mcp_answer(answer, {})[0]
+    assert json.dumps(given) == json.dumps(expected)
+
+
+def test_mcp_still_refuses_a_number_where_true_or_false_is_promised():
+    def answer() -> bool:
+        return 1
+
+    with pytest.raises(Exception, match="doesn't match its return type hint"):
+        mcp_answer(answer, {})
+
+
 def bmi(weight, height):
     return round(weight / height**2, 1)
 

@@ -145,6 +145,30 @@ def read_arguments(spec: FunctionSpec, arguments: Any) -> tuple[dict[str, Any], 
     return values, errors
 
 
+def with_numbers(data: Any, schema: dict[str, Any]) -> Any:
+    if "anyOf" in schema:
+        if not fits(data, schema):
+            for option in schema["anyOf"]:
+                changed = with_numbers(data, option)
+                if fits(changed, option):
+                    return changed
+        return data
+    kind = schema.get("type")
+    if isinstance(data, bool):
+        return int(data) if kind in ("integer", "number") and "enum" not in schema else data
+    if isinstance(data, list) and kind == "array":
+        if "prefixItems" in schema:
+            items = schema["prefixItems"]
+            return list(map(with_numbers, data, items)) if len(items) == len(data) else data
+        return [with_numbers(item, schema.get("items", {})) for item in data]
+    if isinstance(data, dict) and kind == "object":
+        properties = schema.get("properties", {})
+        extra = schema.get("additionalProperties", {})
+        other = extra if isinstance(extra, dict) else {}
+        return {name: with_numbers(item, properties.get(name, other)) for name, item in data.items()}
+    return data
+
+
 def fits(data: Any, schema: dict[str, Any]) -> bool:
     if "anyOf" in schema:
         return any(fits(data, option) for option in schema["anyOf"])

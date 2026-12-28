@@ -17,7 +17,7 @@ from anyface.options import ServerOptions
 from anyface.output import guess_suffix, to_json, to_jsonable, to_line, to_text
 from anyface.params import Param
 from anyface.rest import RequestGuard, run_server
-from anyface.schema import fits, property_schema, read_arguments, result_schema
+from anyface.schema import fits, property_schema, read_arguments, result_schema, with_numbers
 from anyface.security import bearer_token, is_local, tokens_match, trusted_hosts, warn_if_public
 from anyface.spec import FunctionSpec
 
@@ -170,7 +170,7 @@ def make_result(spec: FunctionSpec, result: Any, schema: dict[str, Any] | None) 
 
     data: dict[str, Any] = {"content": content_blocks(result)}
     if schema is not None:
-        plain = to_jsonable(result)
+        plain = with_numbers(to_jsonable(result), schema)
         if not fits(plain, schema):
             raise TypeError(
                 f"{spec.name}() returned {shorten(to_json(result))}, which doesn't match its return type hint. "
