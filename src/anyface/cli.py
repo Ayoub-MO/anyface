@@ -25,8 +25,31 @@ METAVARS = {"bytes": "FILE", "model": "JSON", "dict": "JSON", "tuple": "JSON", "
 SERVER_HINT = "Run with --web for a browser form, --api for a REST API or --mcp for an MCP server."
 
 
+class ClashingOptions(ValueError):
+    pass
+
+
+class Parser(argparse.ArgumentParser):
+    def _print_message(self, message: str, file: Any = None) -> None:
+        try:
+            super()._print_message(message, file)
+        except UnicodeEncodeError:
+            write_raw(message.encode("utf-8", errors="replace"))
+
+
+def add_all(parser: argparse.ArgumentParser, spec: FunctionSpec) -> None:
+    try:
+        add_arguments(parser, spec)
+    except argparse.ArgumentError as error:
+        flag = error.message.rpartition(" ")[2]
+        raise ClashingOptions(f"{spec.name}(): two inputs would both use the option {flag}.") from None
+
+
 def run_cli(specs: list[FunctionSpec], argv: Sequence[str], prog: str) -> Any:
-    parser = build_parser(specs, prog)
+    try:
+        parser = build_parser(specs, prog)
+    except ClashingOptions as error:
+        raise SystemExit(f"anyface: {error}") from None
     args = parser.parse_args(argv)
     spec = specs[0] if len(specs) == 1 else next(s for s in specs if s.cli_name == getattr(args, COMMAND_DEST))
     values, errors = read_values(spec, args)
@@ -172,13 +195,13 @@ def progress_reporter(spec: FunctionSpec) -> Iterator[Progress | None]:
 def build_parser(specs: list[FunctionSpec], prog: str) -> argparse.ArgumentParser:
     formatter = argparse.RawDescriptionHelpFormatter
     if len(specs) == 1:
-        parser = argparse.ArgumentParser(
+        parser = Parser(
             prog=prog, description=escape_help(specs[0].description), epilog=SERVER_HINT, formatter_class=formatter
         )
-        add_arguments(parser, specs[0])
+        add_all(parser, specs[0])
         return parser
 
-    parser = argparse.ArgumentParser(prog=prog, epilog=SERVER_HINT)
+    parser = Parser(prog=prog, epilog=SERVER_HINT)
     commands = parser.add_subparsers(dest=COMMAND_DEST, required=True, metavar="COMMAND")
     for spec in specs:
         command = commands.add_parser(
@@ -187,7 +210,7 @@ def build_parser(specs: list[FunctionSpec], prog: str) -> argparse.ArgumentParse
             description=escape_help(spec.description),
             formatter_class=formatter,
         )
-        add_arguments(command, spec)
+        add_all(command, spec)
     return parser
 
 
