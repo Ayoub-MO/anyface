@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-28
+
+Running anyface on about 1,500 functions from public repositories turned up these problems.
+
 ### Fixed
 - A generator with a return type hint, such as `-> Iterator[int]`, works over MCP. Every call used to fail with "doesn't match its return type hint".
 - A function that promises a `tuple` and returns a named tuple works over MCP.
@@ -156,7 +160,8 @@ The first public release, published on PyPI as `anyface-py` (`pip install anyfac
 - The web form rejects cross-site submissions, limits upload size, and sends strict security headers.
 - A warning is printed when a server listens on a non-local address.
 
-[Unreleased]: https://github.com/Tejo0507/anyface/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/Tejo0507/anyface/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/Tejo0507/anyface/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/Tejo0507/anyface/compare/v0.5.0...v1.0.0
 [0.5.0]: https://github.com/Tejo0507/anyface/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Tejo0507/anyface/compare/v0.3.0...v0.4.0
