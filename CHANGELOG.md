@@ -4,11 +4,22 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-28
+
+These problems came up in live use on Windows, in new programs written for the purpose, and in thousands of randomly generated functions.
+
 ### Fixed
 - The commands under a web form result work when pasted into PowerShell on Windows, where quotes in JSON used to get lost. A line that PowerShell cannot express is left out.
 - Saving an image or a PDF with `>` in Windows PowerShell damaged the file without a word. anyface now warns, and shows the command that works: `cmd /c --% python app.py > out.png`.
 - A function that promises a number and returns `True` or `False` works over MCP, which sends it as `1` or `0`.
 - Ctrl+C stops `--api`, `--web --api` and `--mcp --http` without a traceback.
+- A failed `assert`, a division by zero or a missing key in a model's own checks, or in a type added with `register_type()`, is reported as an input error. The REST API used to answer with a bare 500, and the web form failed.
+- Lines typed into a web form list keep the spaces at their start and end. They used to be cut off, which could change the result without a word. Empty lines are still left out.
+- An optional group with a checkbox can be left empty in the web form.
+- The command shown under a result is read back before it is shown, so it always repeats the same call.
+- `--help` works on Windows when it holds text the code page does not know, such as Hindi, Japanese or emoji, and the output is redirected.
+- Two inputs that need the same option, such as `color` and `no_color`, give one clear line on the command line instead of a traceback.
+- A returned WAV sound downloads as `result.wav` instead of `result.bin`.
 
 ## [1.0.1] - 2026-12-28
 
@@ -166,7 +177,8 @@ The first public release, published on PyPI as `anyface-py` (`pip install anyfac
 - The web form rejects cross-site submissions, limits upload size, and sends strict security headers.
 - A warning is printed when a server listens on a non-local address.
 
-[Unreleased]: https://github.com/Tejo0507/anyface/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/Tejo0507/anyface/compare/v1.0.2...HEAD
+[1.0.2]: https://github.com/Tejo0507/anyface/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/Tejo0507/anyface/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/Tejo0507/anyface/compare/v0.5.0...v1.0.0
 [0.5.0]: https://github.com/Tejo0507/anyface/compare/v0.4.0...v0.5.0

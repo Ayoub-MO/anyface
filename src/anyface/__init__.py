@@ -7,7 +7,7 @@ from anyface.registry import register_type
 from anyface.server import RunningServer
 from anyface.spec import FunctionSpec, Param, build_spec
 
-__version__ = "1.0.1"
+__version__ = "1.0.2"
 
 anyface = App()
 run = anyface.run
