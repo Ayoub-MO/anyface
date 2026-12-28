@@ -41,6 +41,7 @@ SCALAR_KINDS: dict[Any, str] = {
     bytes: "bytes",
 }
 CONTAINERS = (list, tuple, set, frozenset)
+VALUE_ERRORS = (TypeError, ValueError, AssertionError, ArithmeticError, LookupError)
 ABSTRACT_CONTAINERS: dict[Any, type] = {
     collections.abc.Sequence: list,
     collections.abc.MutableSequence: list,
@@ -202,7 +203,7 @@ class Param:
                 result = self.check(result)
         except ConversionError:
             raise
-        except (TypeError, ValueError) as error:
+        except VALUE_ERRORS as error:
             raise ConversionError(error_text(error), path) from None
         problem = self.limits.problem(result) if self.limits else None
         if problem:
@@ -308,7 +309,7 @@ class Param:
                 raise ConversionError("this field is required", (*path, field.name))
         try:
             return self.base_type(**values)
-        except (TypeError, ValueError) as error:
+        except VALUE_ERRORS as error:
             raise model_error(error, path) from None
 
     def read_union(self, value: Any, path: tuple[PathPart, ...], source: str) -> Any:
@@ -381,17 +382,24 @@ def listed_problems(error: Any) -> list[dict[str, Any]]:
     return list(error.errors()) if callable(getattr(error, "errors", None)) else []
 
 
+def own_words(error: Exception) -> str:
+    name = type(error).__name__
+    if isinstance(error, (ArithmeticError, LookupError)):
+        return f"{name}: {error}"
+    return str(error) or name
+
+
 def error_text(error: Exception) -> str:
     problems = listed_problems(error)
     if problems:
         return "; ".join(problem_text(problem) for problem in problems)
-    return str(error) or type(error).__name__
+    return own_words(error)
 
 
 def model_error(error: Exception, path: tuple[PathPart, ...]) -> ConversionError:
     problems = listed_problems(error)
     if not problems:
-        return ConversionError(str(error) or type(error).__name__, path)
+        return ConversionError(own_words(error), path)
     message = "; ".join([str(problems[0]["msg"]), *(problem_text(problem) for problem in problems[1:])])
     return ConversionError(message, (*path, *problems[0]["loc"]))
 
