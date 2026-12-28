@@ -205,7 +205,9 @@ class Run:
         except RunCancelled:
             self.settle("cancelled", error="The run was stopped.")
         except BaseException as error:
-            if self.settle("failed", error=error_message(error), exception=error):
+            advice = untyped_text_advice(self.spec, self.execution.values, error)
+            message = "\n\n".join(filter(None, [error_message(error), advice]))
+            if self.settle("failed", error=message, exception=error):
                 traceback.print_exc()
 
     def collect(self) -> list[Any]:
@@ -289,6 +291,18 @@ def error_message(error: BaseException) -> str:
     except Exception:
         text = ""
     return f"{type(error).__name__}: {text}" if text else type(error).__name__
+
+
+def untyped_text_advice(spec: FunctionSpec, values: dict[str, Any], error: BaseException) -> str | None:
+    if not isinstance(error, TypeError):
+        return None
+    names = [param.name for param in spec.params if param.got_untyped_text(values.get(param.name))]
+    if not names:
+        return None
+    return (
+        f"{' and '.join(names)} arrived as text, because the function has no precise type hint for "
+        f"{'it' if len(names) == 1 else 'them'}. For numbers, add one such as 'float' or 'list[float]'."
+    )
 
 
 def public_error(run: Run, show_errors: bool) -> str:

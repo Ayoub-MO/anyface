@@ -177,9 +177,9 @@ def build_spec(
 
 
 def build_variadic(name: str, annotation: Any, help_text: str) -> Param:
-    item, metadata = unwrap(str if annotation is EMPTY else annotation)
+    item, metadata = unwrap(annotation)
     annotated: Any = typing.Annotated[(item, *metadata)] if metadata else item
-    container: Any = tuple.__class_getitem__((annotated, ...))
+    container: Any = tuple if annotation is EMPTY else tuple.__class_getitem__((annotated, ...))
     param = build_param(name, container, (), help_text)
     item_help = param.item.help if param.item else ""
     return replace(param, variadic=True, help=item_help or param.help)

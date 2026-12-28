@@ -97,6 +97,8 @@ def tool_annotations(spec: FunctionSpec) -> Any:
 def make_tool(spec: FunctionSpec, runner: Runner, access: Access = TRUSTED) -> Callable[..., Any]:
     context_name = context_param_name(spec)
     schema = None if holds_bytes(spec.returns) else result_schema(spec)
+    if schema is not None and spec.streams:
+        schema = {"type": "array", "items": schema}
 
     async def tool(**arguments: Any) -> Any:
         context = arguments.pop(context_name, None) if context_name else None
