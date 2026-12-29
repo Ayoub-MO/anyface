@@ -78,7 +78,6 @@ def guess_suffix(content: bytes) -> str:
     for signature, suffix in FILE_SIGNATURES:
         if content.startswith(signature):
             return suffix
-    # Empty ZIPs start with the end-of-central-directory record, not a local file header.
     if len(content) >= 22 and content.startswith(b"PK\x05\x06"):
         return ".zip"
     if content[:4] == b"RIFF" and content[8:12] == b"WAVE":
