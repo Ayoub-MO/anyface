@@ -4,6 +4,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+- Download all web table rows as an Excel-compatible CSV, including rows beyond the preview.
+
 ## [1.0.2] - 2026-12-28
 
 These problems came up in live use on Windows, in new programs written for the purpose, and in thousands of randomly generated functions.
